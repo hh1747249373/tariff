@@ -356,11 +356,18 @@ def _categories(prov_code: str, opener, attr: str = None):
         data = json.loads(plain)
         cats = []
         seen = set()
+        skipped_attr = set()
         for it in (data.get("data") or []):
             ta = _s(it.get("tariffAttr"))
             t1 = _s(it.get("type1"))
             t2 = _s(it.get("type2"))
             if not ta or not t1 or not t2:
+                continue
+            # 动态目录会混入 attr=3 等“目录占位”节点（湖北 3/1/3、3/2/1
+            # 实测恒返回 0 条），保留会把空分类误记成抓取不完整。
+            # 移动资费只有 attr=1（全网）/2（本省）两套，其余直接跳过。
+            if ta not in ("1", "2"):
+                skipped_attr.add(ta)
                 continue
             combo = (ta, t1, t2)
             if combo in seen:
@@ -373,6 +380,9 @@ def _categories(prov_code: str, opener, attr: str = None):
                 _CATEGORY_CACHE[key] = cats
             print("[fetch] 板块 prov=%s 动态分类 %d 个: %s"
                   % (key, len(cats), ",".join("%s/%s/%s" % c for c in cats)))
+            if skipped_attr:
+                print("[fetch] 板块 prov=%s 已忽略无效 attr: %s"
+                      % (key, ",".join(sorted(skipped_attr))))
             return cats
         print("[fetch] 板块 prov=%s 动态分类为空，回退固定组合" % key)
     except Exception as e:
