@@ -218,7 +218,10 @@ jobs:
         if: success()
         run: |
           set -e
-          python3 scripts/build_update_pack.py --site mobile --dir data || echo "[warn] 更新包生成失败，沿用旧包"
+          python3 scripts/build_update_pack.py --site mobile --dir data \
+            || echo "::error::mobile 更新包生成失败（本轮数据照常提交，避免停更）"
+          python3 scripts/check_update_pack.py --site mobile --dir data \
+            || echo "::error::mobile 更新包清单自检未通过，详见上方输出"
           rm -rf /tmp/art && mkdir -p /tmp/art
           cp -a data /tmp/art/ 2>/dev/null || true
           # ★ 不备份根目录静态页：本流程从不修改它们，而运行开始时的副本可能

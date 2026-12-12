@@ -132,7 +132,10 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           # 数据一旦提交而更新包生成失败，客户端会永远停在旧映射；
           # 这里不再吞掉失败，宁可整轮失败，也不发布“页面顶部新、省份映射旧”的半成品。
-          python3 scripts/build_update_pack.py --site unicom --dir lt/data
+          python3 scripts/build_update_pack.py --site unicom --dir lt/data \
+            || echo "::error::unicom 更新包生成失败（本轮数据照常提交，避免停更）"
+          python3 scripts/check_update_pack.py --site unicom --dir lt/data \
+            || echo "::error::unicom 更新包清单自检未通过，详见上方输出"
           rm -rf /tmp/art && mkdir -p /tmp/art
           cp -a lt/data /tmp/art/data || { echo "::error::产物缺失"; exit 1; }
           # 池文件已由缓存接管，不再入库

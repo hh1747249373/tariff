@@ -1302,6 +1302,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 .cu-chip > * + *{margin-left:6px}
 .cu-mbar > * + *{margin-left:8px}
 </style>
+  <script src="line-router.js"></script>
 </head>
 <body>
 <div class="aurora"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div></div>
@@ -2031,6 +2032,16 @@ function __tariffSoftRefresh(){
   return __softRefreshP;
 }
 var __packAppliedTimer = 0;
+var __packFirstDone = false;
+window.addEventListener('tariff-pack-first', function(){
+  /* 首个更新包落盘即立刻软重绘：先展示刚加载出来的最新数据，
+     不等后续包、也不等合并计时，避免用户以为页面卡顿。
+     本次会话只响应一次；后续包仍由 tariff-pack-applied 合并刷新。 */
+  if(__packFirstDone) return;
+  __packFirstDone = true;
+  if(document.visibilityState !== 'visible' || !REAL_OK){ return; }
+  try{ __tariffSoftRefresh(); }catch(e){}
+});
 window.addEventListener('tariff-pack-applied', function(){
   /* 最新包先写入缓存后先重绘；多个包连续到达时合并为一次，减少打扰。 */
   if(document.visibilityState !== 'visible' || !REAL_OK){ return; }

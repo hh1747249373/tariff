@@ -8,6 +8,16 @@ applies packs newest-first and keeps the first value, so it can show the
 latest state before older packs have arrived while still filling in files
 that did not change in the newest pack.
 
+2026-12-13 修复（自动压缩/更新包停更）：
+  * 旧版在「无语义变化」时直接 skip，manifest.version / generated_at / cutoff
+    长期停在几天前（广电实测停在 2026-12-11 10:59，而 latest 已是 12-12 15:27），
+    客户端版本比较与滚动窗口都会失准。现在每轮都会刷新清单；版本前进时
+    额外生成一个只含 latest.json 的极小「版本标记包」，保证 manifest.version
+    永远有对应的可下载包。
+  * gzip 改为确定性压缩（mtime=0）并做解压回环校验；压缩失败自动降级
+    compresslevel=1 再试，避免异常被工作流 `|| echo` 静默吞掉。
+  * 支持 --force：从当前数据全量生成一份基线包（补历史/测试用）。
+
 Usage:
     python3 scripts/build_update_pack.py --site mobile --dir data
     python3 scripts/build_update_pack.py --site gb --dir gd/data
@@ -36,8 +46,14 @@ def git_show(path):
         return None
 
 
-def changed_paths(directory):
+def changed_paths(directory, force=False):
     rel = str(directory).replace(os.sep, "/").strip("/")
+    if force:
+        return sorted(
+            str(p.relative_to(ROOT)).replace(os.sep, "/")
+            for p in (ROOT / rel).rglob("*.json")
+            if "updates" not in p.parts and not p.name.endswith(".bak")
+        )
     out = set()
     for args in (
         ["git", "diff", "--name-only", "HEAD", "--", rel],
@@ -91,12 +107,72 @@ def atomic_write(path, data, binary=False):
     tmp.replace(path)
 
 
+def gzip_safe(payload):
+    """确定性 gzip + 解压回环校验；失败自动降级一次。"""
+    last = None
+    for level in (6, 1):
+        try:
+            packed = gzip.compress(payload, compresslevel=level, mtime=0)
+            if gzip.decompress(packed) != payload:
+                raise ValueError("gzip 解压回环不一致")
+            return packed, level
+        except Exception as exc:
+            last = exc
+            print("[update-pack] gzip level=%d 失败: %s" % (level, exc))
+    raise RuntimeError("gzip 压缩不可用: %s" % last)
+
+
+def prune_packages(packages, data_dir, out_dir, cutoff):
+    """按滚动窗口保留有效包，并清理清单未引用的 .gz 文件。"""
+    keep = []
+    for p in packages:
+        try:
+            ts = time.mktime(time.strptime(str(p.get("to") or "")[:19], "%Y-%m-%d %H:%M:%S"))
+        except Exception:
+            ts = cutoff - 1
+        if ts >= cutoff:
+            keep.append(p)
+    keep = keep[:48]
+    valid = []
+    for p in keep:
+        rel = str(p.get("file") or "")
+        if not rel.startswith("data/"):
+            continue
+        if (data_dir / rel[5:]).is_file():
+            valid.append(p)
+    if not valid and keep:
+        print("[update-pack] 清单引用的包文件全部缺失，保留旧清单")
+        return None
+    referenced = {p.get("file") for p in valid}
+    for old in out_dir.glob("*.json.gz"):
+        if ("data/" + old.relative_to(data_dir).as_posix()) not in referenced:
+            try:
+                old.unlink()
+            except Exception:
+                pass
+    return valid
+
+
+def write_manifest(out_dir, site, version, packages, cutoff):
+    manifest = {
+        "site": site,
+        "version": version,
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "cutoff": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff)),
+        "packages": packages,
+    }
+    atomic_write(out_dir / "manifest.json",
+                 json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
+    return manifest
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", required=True, help="mobile / unicom / telecom / gb")
     ap.add_argument("--dir", required=True, help="site data directory")
     ap.add_argument("--out", default="", help="pack directory; default <dir>/updates")
     ap.add_argument("--keep-days", type=int, default=3)
+    ap.add_argument("--force", action="store_true", help="从当前数据全量生成基线包")
     args = ap.parse_args()
 
     data_dir = (ROOT / args.dir).resolve()
@@ -111,29 +187,32 @@ def main():
     version = str(latest_new.get("updated") or latest_new.get("timestamp") or "")
     if not version:
         version = time.strftime("%Y-%m-%d %H:%M:%S")
-    # Guard against a data rebuild that changes content but leaves latest.updated
-    # unchanged: otherwise the new pack would have the same version and clients
-    # already at that version would never fetch it.
     old_versions = [str(old_manifest.get("version") or "")]
     old_versions += [str(p.get("to") or "") for p in (old_manifest.get("packages") or []) if isinstance(p, dict)]
     old_latest = max(old_versions, key=version_num) if old_versions else ""
-    if old_latest and version_num(version) <= version_num(old_latest):
-        version = bump_version(old_latest)
+    # 只有「确有语义变化但上游时间戳没前进」才人为 +1 秒，避免覆盖同名包。
+    # 无语义变化时保持 latest.updated 原值，不能每跑一次就把版本往前推一秒。
+    version_advanced = version_num(version) > version_num(str(old_manifest.get("version") or ""))
+    need_bump = bool(old_latest) and version_num(version) <= version_num(old_latest)
 
-    # Only files that changed semantically. latest/history_recent are added
-    # after we know there is a real data change.
+    cutoff = time.time() - max(1, args.keep_days) * 86400
+    packages = [p for p in (old_manifest.get("packages") or []) if isinstance(p, dict)]
+
     changed = []
-    for path in changed_paths(args.dir):
+    for path in changed_paths(args.dir, force=args.force):
         p = ROOT / path
         if not p.is_file():
             continue
         rel = p.relative_to(data_dir).as_posix()
         if rel.startswith("updates/") or rel.endswith(".bak") or rel == "fetch_status.json":
             continue
-        if rel == "latest.json" or rel == "history_recent.json":
+        if rel in ("latest.json", "history_recent.json"):
             continue
         new_raw = readable(p)
         if new_raw is None:
+            continue
+        if args.force:
+            changed.append((rel, new_raw))
             continue
         old_raw = git_show(path)
         if old_raw is not None:
@@ -150,19 +229,39 @@ def main():
             continue
         changed.append((rel, new_raw))
 
+    marker_only = False
     if not changed:
-        print("[update-pack]", args.site, "semantic changes: 0, skip")
-        return 0
+        # 关键修复：即使没有语义变化也要刷新清单（generated_at / cutoff / version），
+        # 并在版本前进时生成一个只含 latest.json 的极小标记包，
+        # 让「每一轮抓取」在清单里都有对应的可下载更新包。
+        if not version_advanced and not args.force:
+            valid = prune_packages(packages, data_dir, out_dir, cutoff)
+            if valid is not None:
+                write_manifest(out_dir, args.site, version, valid, cutoff)
+                print("[update-pack]", args.site, "语义变化 0，清单已刷新 version", version,
+                      "packages", len(valid))
+            return 0
+        raw = readable(data_dir / "latest.json")
+        if raw is None:
+            print("[update-pack]", args.site, "latest.json 不可读，跳过")
+            return 1
+        changed = [("latest.json", raw)]
+        marker_only = True
+        print("[update-pack]", args.site, "仅版本推进 → 生成极小标记包（只含 latest.json）")
+    elif need_bump:
+        version = bump_version(old_latest)
+        print("[update-pack]", args.site, "内容变化但时间戳未前进，版本推进为", version)
 
-    # latest.json is the client's version marker; history_recent mirrors history.
-    for rel in ("latest.json", "history_recent.json"):
+    # latest.json 是客户端版本标记，必须随包一起下发；history_recent 只在
+    # 有真实语义变化时随包下发，避免标记包把 8MB 历史摘要也打包进去。
+    add_rels = ("latest.json",) if marker_only else ("latest.json", "history_recent.json")
+    for rel in add_rels:
         p = data_dir / rel
         if p.is_file():
             raw = readable(p)
             if raw is not None:
                 changed = [x for x in changed if x[0] != rel] + [(rel, raw)]
 
-    # Stable ordering makes the pack reproducible.
     changed.sort(key=lambda x: x[0])
     bundle = {
         "site": args.site,
@@ -170,7 +269,7 @@ def main():
         "files": {("data/" + rel): raw for rel, raw in changed},
     }
     payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    packed = gzip.compress(payload, compresslevel=6)
+    packed, level = gzip_safe(payload)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     safe_ver = re.sub(r"[^0-9A-Za-z]", "", version)[:15] or str(int(time.time()))
@@ -178,7 +277,6 @@ def main():
     target = out_dir / name
     atomic_write(target, packed, binary=True)
 
-    packages = [p for p in (old_manifest.get("packages") or []) if isinstance(p, dict)]
     pack_rel = target.relative_to(data_dir).as_posix()
     entry = {
         "id": safe_ver,
@@ -192,50 +290,12 @@ def main():
     packages.append(entry)
     packages.sort(key=lambda p: str(p.get("to") or ""), reverse=True)
 
-    # Keep a short rolling window.  The client only needs “前天 → 现在” for
-    # the normal case; older local versions fall back to ordinary prefetch.
-    # 3 days covers the required two-day gap without retaining a week of
-    # multi-megabyte packs in git (repo size grows by ~12 packs/day).
-    cutoff = time.time() - max(1, args.keep_days) * 86400
-    keep = []
-    for p in packages:
-        try:
-            ts = time.mktime(time.strptime(str(p.get("to") or "")[:19], "%Y-%m-%d %H:%M:%S"))
-        except Exception:
-            ts = cutoff
-        if ts >= cutoff:
-            keep.append(p)
-    keep = keep[:48]
-    # A manifest must never point at a pack that is missing (e.g. an interrupted
-    # checkout). Drop broken references before writing the new manifest.
-    valid = []
-    for p in keep:
-        rel = str(p.get("file") or "")
-        if not rel.startswith("data/"):
-            continue
-        if (data_dir / rel[5:]).is_file():
-            valid.append(p)
-    keep = valid
-    if not keep:
-        print("[update-pack] no valid package files, keep old manifest")
+    valid = prune_packages(packages, data_dir, out_dir, cutoff)
+    if valid is None:
         return 1
-    referenced = {p.get("file") for p in keep}
-    for old in out_dir.glob("*.json.gz"):
-        if ("data/" + old.relative_to(data_dir).as_posix()) not in referenced:
-            try:
-                old.unlink()
-            except Exception:
-                pass
-
-    manifest = {
-        "site": args.site,
-        "version": version,
-        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "cutoff": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff)),
-        "packages": keep,
-    }
-    atomic_write(manifest_path, json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
-    print("[update-pack]", args.site, "version", version, "files", len(changed), "bytes", len(packed), "packages", len(keep))
+    write_manifest(out_dir, args.site, version, valid, cutoff)
+    print("[update-pack]", args.site, "version", version, "files", len(changed),
+          "bytes", len(packed), "gzip_level", level, "packages", len(valid))
     return 0
 
 

@@ -60,7 +60,10 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/build_update_pack.py --site gb --dir gd/data || echo "[warn] 更新包生成失败，沿用旧包"
+          python3 scripts/build_update_pack.py --site gb --dir gd/data \
+            || echo "::error::gb 更新包生成失败（本轮数据照常提交，避免停更）"
+          python3 scripts/check_update_pack.py --site gb --dir gd/data \
+            || echo "::error::gb 更新包清单自检未通过，详见上方输出"
           rm -rf /tmp/art && mkdir -p /tmp/art
           cp -a gd/data /tmp/art/data || { echo "::error::产物缺失"; exit 1; }
           git config user.name "tariff-bot"

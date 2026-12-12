@@ -16,6 +16,7 @@
 用法:
   python3 telecom_pipeline.py --prev-dir PATH --out-dir PATH
 """
+import os
 import urllib.request, json, time, base64, hashlib, os, sys, argparse, random
 
 from site_compact import pack_obj, unpack_obj
@@ -335,9 +336,16 @@ def main():
         save(os.path.join(out_dir, scope + ".json"), data)
         print("[%s] total=%d" % (scope, len(items)))
         time.sleep(random.uniform(2.0, 3.5))
-    if failed_scopes:
-        print("::error::电信仍有板块抓取失败: %s" % ",".join(failed_scopes))
+    # 停更修复：少数省份失败时保留上版数据并照常提交其余省份，
+    # 只有大面积失败（超过容忍上限）才判定为反爬/断网，整轮拒绝提交。
+    max_failed = int(os.getenv("MAX_FAILED_SCOPES", "3") or 3)
+    if len(failed_scopes) > max_failed:
+        print("::error::电信大面积板块抓取失败(%d/%d): %s" % (
+            len(failed_scopes), len(scopes), ",".join(failed_scopes)))
         sys.exit(1)
+    if failed_scopes:
+        print("[warn] 电信本轮 %d 个板块保留上版数据（不写空数据）: %s；其余照常提交" % (
+            len(failed_scopes), ",".join(failed_scopes)))
     hp = os.path.join(out_dir, "history.json")
     if args.rebuild:
         print("== 重建基线模式：跳过对比与历史，仅刷新数据/latest ==")

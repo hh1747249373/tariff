@@ -31,7 +31,7 @@
       return r && r.ok ? r.json() : null;
     }).catch(function () { return null; });
   }
-  function readGzip(response) {
+  function readGzip(response, meta) {
     if (!window.DecompressionStream || !response.body) {
       return Promise.reject(new Error('DecompressionStream unavailable'));
     }
@@ -40,7 +40,25 @@
     if ((response.headers.get('content-encoding') || '').toLowerCase() === 'gzip') {
       return response.text();
     }
-    var stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+    /* 流式下载：在解压前串一个计数 TransformStream，边下边上报进度，
+       解压也是流式的（pipeThrough），不等待整包下载完才开始处理。 */
+    var total = Number(response.headers.get('content-length') || 0);
+    var loaded = 0, src = response.body;
+    try {
+      var counter = new TransformStream({
+        transform: function (chunk, ctrl) {
+          loaded += chunk.length;
+          try {
+            window.dispatchEvent(new CustomEvent('tariff-pack-progress', {
+              detail: { id: meta && meta.id, loaded: loaded, total: total }
+            }));
+          } catch (e) {}
+          ctrl.enqueue(chunk);
+        }
+      });
+      src = response.body.pipeThrough(counter);
+    } catch (e) { src = response.body; }
+    var stream = src.pipeThrough(new DecompressionStream('gzip'));
     var reader = stream.getReader();
     var chunks = [];
     function pump() {
@@ -206,12 +224,20 @@
       var seen = Object.create(null);
       var applied = 0;
       var failed = 0;
+      var firstApplied = false;      /* 首个包成功 → 立即通知页面先展示 */
+      var firstFailed = packages.length;  /* 从最新包起第一个失败的位置，用于安全推进版本 */
+      function noteFailed(i) {
+        failed++;
+        if (i < firstFailed) firstFailed = i;
+      }
       function next(i) {
         if (i >= packages.length) return Promise.resolve();
         var p = packages[i];
-        return fetch(abs(p.file) + '?_t=' + Date.now(), { cache: 'no-store' }).then(function (resp) {
-          if (!resp || !resp.ok) { failed++; return next(i + 1); }
-          return readGzip(resp).then(function (text) {
+        var opts = { cache: 'no-store' };
+        try { if (window.AbortSignal && AbortSignal.timeout) opts.signal = AbortSignal.timeout(45000); } catch (e) {}
+        return fetch(abs(p.file) + '?_t=' + Date.now(), opts).then(function (resp) {
+          if (!resp || !resp.ok) { noteFailed(i); return next(i + 1); }
+          return readGzip(resp, { id: p.id }).then(function (text) {
             var bundle = JSON.parse(text);
             var files = [], paths = [];
             Object.keys(bundle.files || {}).forEach(function (path) {
@@ -223,32 +249,50 @@
               if (ok) {
                 paths.forEach(function(path){ seen[path] = 1; });
                 applied++;
+                /* 先加载出来的数据先展示：首个包落盘立刻发事件，页面软重绘；
+                   后续包仍按最新→最旧顺序补齐，不打断用户浏览。 */
+                if (!firstApplied) {
+                  firstApplied = true;
+                  try {
+                    window.dispatchEvent(new CustomEvent('tariff-pack-first', {
+                      detail: { version: p.to, files: paths.length, total: packages.length }
+                    }));
+                  } catch (e) {}
+                }
                 try {
                   window.dispatchEvent(new CustomEvent('tariff-pack-applied', {
                     detail: { version: p.to, done: i + 1, total: packages.length }
                   }));
                 } catch (e) {}
               } else {
-                failed++;
+                noteFailed(i);
               }
               return next(i + 1);
-            }).catch(function () { failed++; return next(i + 1); });
-          }).catch(function () { failed++; return next(i + 1); });
-        }).catch(function () { failed++; return next(i + 1); });
+            }).catch(function () { noteFailed(i); return next(i + 1); });
+          }).catch(function () { noteFailed(i); return next(i + 1); });
+        }).catch(function () { noteFailed(i); return next(i + 1); });
       }
       next(0).then(function () {
-        /* 只有所有选中包都成功才推进本地版本；任何一包失败都保留下次重试，
-           避免“最新包失败、旧包补位”却被误记为已完成。 */
-        if (!applied || failed) return;
+        /* 一个包都没成功（浏览器流式解压能力异常 / 包全损坏）→ 回落普通载入，
+           正常加载最新内容，绝不白屏。 */
+        if (!applied) return normalApply(manifest, localN);
+        /* 只推进到「从最新包开始连续成功」的那一段版本。中间有一包失败时，
+           下次运行会把它和更旧的包重新拉一遍，不会因单包损坏而永远卡在旧版本、
+           每 10 分钟重复下载全部 26 个包。 */
+        var full = firstFailed >= packages.length;
+        var safeVersion = full ? String(manifest.version)
+          : (firstFailed > 0 ? String(packages[firstFailed - 1].to) : '');
+        if (!safeVersion) return;
         try {
-          localStorage.setItem(PACK_KEY, String(manifest.version));
+          localStorage.setItem(PACK_KEY, safeVersion);
           localStorage.setItem(PACK_KEY + ':at', String(Date.now()));
           localStorage.setItem(SCHEMA_KEY, SCHEMA);
-          sessionStorage.removeItem(BASE_KEY);
+          if (full) sessionStorage.removeItem(BASE_KEY);
         } catch (e) {}
         try {
-          window.dispatchEvent(new CustomEvent('tariff-pack-complete', {
-            detail: { version: manifest.version, count: applied, total: packages.length }
+          window.dispatchEvent(new CustomEvent(full ? 'tariff-pack-complete' : 'tariff-pack-partial', {
+            detail: { version: safeVersion, count: applied, total: packages.length,
+                      partial: !full, failed: failed }
           }));
         } catch (e) {}
       });

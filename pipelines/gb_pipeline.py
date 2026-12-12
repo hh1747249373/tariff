@@ -15,6 +15,7 @@
 用法:
   python3 gb_pipeline.py --prev-dir PATH --out-dir PATH [--scopes hunan,quanguo] [--rebuild]
 """
+import os
 import json, time, os, sys, urllib.request, ssl, hashlib, argparse
 
 from site_compact import pack_obj, unpack_obj
@@ -480,12 +481,19 @@ def main():
     if args.rebuild:
         print("== 重建基线模式：跳过对比与历史 ==")
         build_latest(scopes, out_dir)
-        print("::error::广电大量板块抓取失败，拒绝提交")
-        sys.exit(1)
+        print("完成(重建)")
+        return
 
-    if failed_scopes:
-        print("::error::广电仍有板块抓取失败: %s" % ",".join(failed_scopes))
+    # 停更修复：少数 scope 失败时保留上版数据并照常提交其余 scope。
+    # 上面已有「过半失败退守全国+湖南」的护栏，这里只拦截真正的大面积故障。
+    max_failed = int(os.getenv("MAX_FAILED_SCOPES", "3") or 3)
+    if len(failed_scopes) > max_failed:
+        print("::error::广电大面积板块抓取失败(%d/%d): %s" % (
+            len(failed_scopes), len(scopes), ",".join(failed_scopes)))
         sys.exit(1)
+    if failed_scopes:
+        print("[warn] 广电本轮 %d 个板块保留上版数据（不写空数据）: %s；其余照常提交" % (
+            len(failed_scopes), ",".join(failed_scopes)))
 
     prev_data = {sc: clean_scope(prev_data_raw[sc], sc) for sc in scopes}
     history = load(hp) if os.path.exists(hp) else []

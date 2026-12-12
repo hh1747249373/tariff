@@ -10,6 +10,7 @@
 用法:
   python3 unicom_pipeline.py --prev-dir PATH --out-dir PATH [--scopes hunan,quanguo]
 """
+import os
 import json, time, os, sys, urllib.request, urllib.parse, http.cookiejar, hashlib, argparse, math
 
 from site_compact import pack_obj, unpack_obj
@@ -1215,10 +1216,16 @@ def main():
         cur_data[sc] = d.get("items") or []
         print("  %s 本轮采集 %d 条" % (sc, len(cur_data[sc])))
 
-    if partial_scopes:
-        print("::error::本轮存在未完成板块 %s，拒绝写入/提交半成品数据"
-              % ",".join(sorted(partial_scopes)))
+    # 停更修复：少数板块不完整时保留旧数据（下面 diff 已跳过 partial_scopes），
+    # 照常提交其余板块；只有大面积不完整才判定为反爬/断网并整轮拒绝。
+    max_failed = int(os.getenv("MAX_FAILED_SCOPES", "3") or 3)
+    if len(partial_scopes) > max_failed:
+        print("::error::联通大面积板块未完成(%d/%d): %s，拒绝写入/提交半成品数据"
+              % (len(partial_scopes), len(scopes), ",".join(sorted(partial_scopes))))
         sys.exit(1)
+    if partial_scopes:
+        print("[warn] 联通本轮 %d 个板块保留旧数据（不写空数据）: %s；其余照常提交"
+              % (len(partial_scopes), ",".join(sorted(partial_scopes))))
 
     # 全网产品指纹全集（上轮 ∪ 本轮 ∪ 累积池），供省板块剔除全网产品
     for it in (cur_data.get("quanguo") or []):
