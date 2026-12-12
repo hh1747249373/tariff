@@ -170,20 +170,24 @@ jobs:
           check unicom-build lt 6900
           echo "三家检查完成"
 
-      - name: 运维心跳保活
+      - name: 心跳保活
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          ACTIVE=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ops-heartbeat.yml/runs?per_page=5" 2>/dev/null \
-            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 0)
-          if [ "${ACTIVE:-0}" = "0" ]; then
-            echo "运维心跳不在运行，补发一个"
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ops-heartbeat.yml/dispatches" -f ref=main \
-              || echo "::warning::补发失败"
-          else
-            echo "运维心跳在运行（${ACTIVE}）"
-          fi
+          # mobile-heartbeat 已不再由 workflow_run 拉起，必须在这里保活，
+          # 否则自续期失败时心跳链会断掉且无人补发。
+          for wf in mobile-heartbeat.yml ops-heartbeat.yml; do
+            ACTIVE=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?per_page=5" 2>/dev/null \
+              | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 0)
+            if [ "${ACTIVE:-0}" = "0" ]; then
+              echo "${wf} 心跳不在运行，补发一个"
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/dispatches" -f ref=main \
+                || echo "::warning::${wf} 补发失败"
+            else
+              echo "${wf} 心跳在运行（${ACTIVE}）"
+            fi
+          done
 
       - name: Pages 版本文件自愈
         # 数据已更新但 Pages 部署失败时，version.json 会 404 或不是合法 JSON。

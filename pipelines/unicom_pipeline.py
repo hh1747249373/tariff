@@ -72,6 +72,16 @@ def _get(path, q=""):
         return json.loads(r.read().decode("utf-8"))
 
 
+def err_text(e, limit=60):
+    """异常描述安全转字符串：URLError.reason 可能是 ConnectionResetError 等
+    异常对象，直接切片会抛 "'ConnectionResetError' object is not subscriptable"，
+    把真实网络错误伪装成 TypeError 并让重试日志中断。"""
+    try:
+        return str(getattr(e, "reason", None) or e)[:limit]
+    except Exception:
+        return "unknown error"
+
+
 def api(path, q="", retries=5):
     for a in range(retries):
         try:
@@ -81,7 +91,7 @@ def api(path, q="", retries=5):
                 raise
             wait = 1.5 * (a + 1)
             print("[fetch] %s 失败(%s)，%.1fs 后重试(%d/%d)" % (
-                path, (getattr(e, "reason", None) or str(e))[:60], wait, a + 2, retries))
+                path, err_text(e), wait, a + 2, retries))
             time.sleep(wait)
 
 
@@ -105,7 +115,7 @@ def _post(path, data, retries=5):
                 raise
             wait = 1.5 * (a + 1)
             print("[post] %s 失败(%s)，%.1fs 后重试(%d/%d)" % (
-                path, (getattr(e, "reason", None) or str(e))[:60], wait, a + 2, retries))
+                path, err_text(e), wait, a + 2, retries))
             time.sleep(wait)
 
 
@@ -238,7 +248,7 @@ def fetch_pool(province_id, city_id, attr, pages=20, passes=12, min_rounds=60, e
             try:
                 d = api("TariffMenuDataRetrieval", q)
             except Exception as e:
-                print("    round %d 失败: %s" % (rounds, (getattr(e, "reason", None) or e)))
+                print("    round %d 失败: %s" % (rounds, err_text(e, 120)))
                 # 中途失败：只采到部分数据。此前直接 return seen，下游照常 diff，
                 # 基线 1000 条 → 本轮 300 条会被记成「下架 700」。
                 # 这里回传标记，由调用方决定跳过（不落盘、不 diff）。
