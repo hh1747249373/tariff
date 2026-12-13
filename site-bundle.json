@@ -1,13 +1,13 @@
 {
   "file": "site-bundle.zip",
-  "hash": "5499a406",
-  "size": 1495147,
+  "hash": "58baa7ee",
+  "size": 1494230,
   "files": 41,
-  "generated_at": "2026-12-13 15:37:01",
+  "generated_at": "2026-12-13 15:53:32",
   "sites": {
     "mobile": {
       "updated": "2026-12-13 15:27:19",
-      "files": 7281
+      "files": 7280
     },
     "unicom": {
       "updated": "2026-12-13 13:23:06",
@@ -19,7 +19,7 @@
     },
     "gb": {
       "updated": "2026-12-13 15:07:11",
-      "files": 93
+      "files": 95
     }
   },
   "contents": [
@@ -2600,8 +2600,8 @@
     },
     {
       "path": "data/history.json",
-      "size": 13386647,
-      "hash": "7f7046a3"
+      "size": 13386401,
+      "hash": "5175995c"
     },
     {
       "path": "data/history.json.bak",
@@ -2616,7 +2616,7 @@
     {
       "path": "data/history_version.json",
       "size": 45,
-      "hash": "e744d5f1"
+      "hash": "b685bc2e"
     },
     {
       "path": "data/hubei.json",
@@ -36269,16 +36269,6 @@
       "hash": "b8ecee63"
     },
     {
-      "path": "data/updates/20261210171142.json.gz",
-      "size": 10277986,
-      "hash": "0559f42b"
-    },
-    {
-      "path": "data/updates/20261210192236.json.gz",
-      "size": 10614575,
-      "hash": "8421ef04"
-    },
-    {
       "path": "data/updates/20261211110943.json.gz",
       "size": 10679662,
       "hash": "f3358486"
@@ -36409,9 +36399,14 @@
       "hash": "4d0a8c85"
     },
     {
+      "path": "data/updates/20261213152720.json.gz",
+      "size": 2925895,
+      "hash": "e1a078a2"
+    },
+    {
       "path": "data/updates/manifest.json",
-      "size": 25323,
-      "hash": "657ede6a"
+      "size": 23762,
+      "hash": "2b13d33f"
     },
     {
       "path": "data/xinjiang.json",
@@ -37214,6 +37209,11 @@
       "hash": "20f65c4d"
     },
     {
+      "path": "gd/data/hist/2026-11-25-14-25-43.json",
+      "size": 2,
+      "hash": "44136fa3"
+    },
+    {
       "path": "gd/data/hist/2026-11-25-18-09-14.json",
       "size": 48046,
       "hash": "c7726c8c"
@@ -37579,9 +37579,14 @@
       "hash": "2fb90d6c"
     },
     {
+      "path": "gd/data/updates/20261213150712.json.gz",
+      "size": 1355,
+      "hash": "c1bd5785"
+    },
+    {
       "path": "gd/data/updates/manifest.json",
-      "size": 2100,
-      "hash": "37ad8de3"
+      "size": 2304,
+      "hash": "8502799b"
     },
     {
       "path": "gd/data/xinjiang.json",
@@ -37605,8 +37610,8 @@
     },
     {
       "path": "index.html",
-      "size": 310129,
-      "hash": "11368bf2"
+      "size": 308036,
+      "hash": "5a499f9c"
     },
     {
       "path": "line-router.js",

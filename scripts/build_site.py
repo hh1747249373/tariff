@@ -205,12 +205,18 @@ def _write_history_split(data_dir, history):
                 det[sec] = d2
         slim_all.append(slim)
         keep.add(_hist_ts_file(ts))
+        p = os.path.join(hist_dir, _hist_ts_file(ts))
         if det:
-            p = os.path.join(hist_dir, _hist_ts_file(ts))
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(det, f, ensure_ascii=False, separators=(",", ":"))
             os.replace(tmp, p)
+        elif not os.path.isfile(p):
+            # 无字段明细的轮次也要留空分片，避免前端按 ts 请求时 404；
+            # 只在文件不存在时补，不覆盖已有详情分片。
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({}, f)
+            os.replace(p + ".tmp", p)
         # 摘要
     compact_hist_dir(hist_dir)
     tmp_h = os.path.join(data_dir, "history.json.tmp")

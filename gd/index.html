@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="d1c7df1b" data-theme="light" data-op="broadnet">
+<html lang="zh-CN" data-fw-hash="ece4fd99" data-theme="light" data-op="broadnet">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -2278,8 +2278,12 @@ function renderHistory(){
   }
   if(tg){ tg.style.display = ""; }
   if(!HIST_LOADED){
-    box.innerHTML = '<div class="ti-none">正在加载变更记录…</div>';
-    hint.textContent = ""; return;
+    /* 软刷新会重拉整份历史；已有条目时保留已渲染的时间线，
+       不要把它覆盖成加载态，避免用户看到「条目突然全没了」 */
+    if(!(D.history && D.history.length)){
+      box.innerHTML = '<div class="ti-none">正在加载变更记录…</div>';
+      hint.textContent = ""; return;
+    }
   }
   var list = [];
   D.history.forEach(function(h, hi){
@@ -2325,49 +2329,33 @@ function histToggleAll(){
     rec.classList.toggle("open", HIST_ALL);
     var bd = rec.querySelector(".ti-bd");
     if(bd){
+      /* 首次展开补上懒加载明细，否则「全部展开」只会展开一排空壳 */
       if(HIST_ALL && bd.getAttribute("data-lazy")){
         bd.innerHTML = histFill(hi, false);
         bd.removeAttribute("data-lazy");
       }
       bd.style.display = HIST_ALL ? "" : "none";
     }
-    if(!HIST_ALL){
-      var ps0 = rec.querySelectorAll(".tg");
-      for(var j0 = 0; j0 < ps0.length; j0++){
-        HIST_POPEN[ps0[j0].getAttribute("data-pk")] = false;
-        ps0[j0].classList.remove("open");
-        var pb0 = ps0[j0].querySelector(".tg-bd");
-        if(pb0){ pb0.style.display = "none"; }
-      }
-    }
-  }
-  var tg2 = document.getElementById("hTogAll");
-  if(tg2){ tg2.textContent = HIST_ALL ? "全部收起" : "全部展开"; }
-}
-function histToggleAll(){
-  HIST_ALL = !HIST_ALL;
-  var tl = document.getElementById("tlBox");
-  if(!tl){ return; }
-  var recs = tl.querySelectorAll(".ti");
-  for(var i = 0; i < recs.length; i++){
-    var rec = recs[i];
-    var hi = parseInt(rec.getAttribute("data-hi"), 10);
-    HIST_OPEN[hi] = HIST_ALL;
-    rec.classList.toggle("open", HIST_ALL);
-    var bd = rec.querySelector(".ti-bd");
-    if(bd){ bd.style.display = HIST_ALL ? "" : "none"; }
     var ps = rec.querySelectorAll(".tg");
     for(var j = 0; j < ps.length; j++){
       var pk = ps[j].getAttribute("data-pk");
       HIST_POPEN[pk] = HIST_ALL;
       ps[j].classList.toggle("open", HIST_ALL);
       var pbd = ps[j].querySelector(".tg-bd");
-      if(pbd){ pbd.style.display = HIST_ALL ? "" : "none"; }
+      if(pbd){
+        if(HIST_ALL && pbd.getAttribute("data-lazy")){
+          var seg = String(pk).split("_");
+          var cc = ((D.history[seg[0]] || {}).changes || [])[seg[1]];
+          if(cc){ pbd.innerHTML = provBody(seg[0], seg[1], cc); pbd.removeAttribute("data-lazy"); }
+        }
+        pbd.style.display = HIST_ALL ? "" : "none";
+      }
     }
   }
   var tg2 = document.getElementById("hTogAll");
   if(tg2){ tg2.textContent = HIST_ALL ? "全部收起" : "全部展开"; }
 }
+
 /* ---------- 视图切换 ---------- */
 function setView(v){
   state.view = v;
@@ -3763,37 +3751,12 @@ function syncCheck(){
 }
 
 
-/* HTML 指纹变化才刷新：version.json 里的 html 与页面内嵌 APP_VER 不一致时，
-   带 _fresh 重载一次（不动链接里的数据版本号）；5 分钟内不重复尝试。 */
-var APP_VER_KEY = "appVerCheck.v1";
-function checkHtmlVer(){
-  fetch("version.json?_fresh=1&_t=" + Date.now(), {cache:"no-store"})
-    .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){
-      if(!j || !j.html || j.html === APP_VER){ return; }
-      try{
-        var last = JSON.parse(sessionStorage.getItem(APP_VER_KEY) || "null");
-        if(last && last.h === j.html && Date.now() - last.t < 300000){ return; }
-        sessionStorage.setItem(APP_VER_KEY, JSON.stringify({ h: j.html, t: Date.now() }));
-      }catch(e){}
-      var u = location.href.split("#")[0]
-        .replace(/([?&])_(t|fresh|sync)=[^&]*/g, "$1").replace(/[?&]$/, "").replace(/\?&/g, "?");
-      /* 静默策略：页面指纹变化不自动刷新，避免打开即跳转。 */
-      return;
-    })
-    .catch(function(){});
-}
 
 function boot(){
   if(SYNC_FRESH){ try{ history.replaceState(null, "", location.href.replace(/([?&])_sync=1&?/, "$1").replace(/([?&])_t=\d+&?/g, "$1").replace(/[?&]$/, "").replace(/\?&/g, "?")); }catch(e){} }
   D.items.forEach(function(x,n){ x.__i = n; });
   document.getElementById("updTxt").textContent = "更新于 " + (bjTime(D.updated) || "—");
-  try{ syncCheck(); }catch(e){} setTimeout(checkHtmlVer, 3000);
-  if(!window.__tariffVisBound){
-    window.__tariffVisBound = 1;
-    document.addEventListener("visibilitychange", function(){ if(document.visibilityState === "visible"){ checkHtmlVer(); } });
-  }
-  if(!window.__tariffCheckTimer){ window.__tariffCheckTimer = setInterval(checkHtmlVer, 600000); }
+  try{ syncCheck(); }catch(e){}
 
   updNavChg();
   (function(){

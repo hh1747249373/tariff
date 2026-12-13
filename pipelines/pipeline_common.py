@@ -625,12 +625,19 @@ def split_history(data_dir: str, shift_hours: int = 8, fill_dates: bool = True) 
             if d2:
                 det[sec] = d2
         slim_all.append(slim)
+        p = os.path.join(hist_dir, fn)
         if det:
-            p = os.path.join(hist_dir, fn)
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(det, f, ensure_ascii=False, separators=(",", ":"))
             os.replace(tmp, p)
+        elif not os.path.isfile(p):
+            # 该轮没有任何字段明细时也要留一个空分片：前端点开条目会按 ts
+            # 请求 hist/<ts>.json，文件缺失就是一次 404（并让详情弹窗空转）。
+            # 只在文件不存在时补，绝不覆盖已有详情分片。
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({}, f)
+            os.replace(p + ".tmp", p)
     tmp = hp + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(slim_all, f, ensure_ascii=False, separators=(",", ":"))
