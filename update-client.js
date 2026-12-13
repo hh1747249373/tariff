@@ -98,13 +98,15 @@
   /* 不支持 DecompressionStream 的浏览器：不碰 .json.gz，
      直接按 manifest 记录的文件清单走普通 HTTP 数据加载，再写入同一份 SW 缓存。
      这样不会白屏，也不会把“无法解压”当成更新失败；网络请求仍然只是增量文件。 */
-  function normalApply(manifest, localN) {
+  function normalApply(manifest, localN, bootstrap) {
     var files = [], seen = Object.create(null);
     var packages = (manifest.packages || []).filter(function (p) {
       return p && p.to && norm(p.to) > localN;
     }).sort(function (a, b) {
       return norm(b.to).localeCompare(norm(a.to));
     });
+    /* 引导模式：首次打开没有基准时只补最新一包，避免一次拉几十个大包 */
+    if (bootstrap) packages = packages.slice(0, 1);
     packages.forEach(function (p) {
       (p.files || []).forEach(function (path) {
         if (typeof path !== 'string' || path.indexOf('data/') !== 0 || seen[path]) return;
@@ -157,7 +159,7 @@
     return Promise.all(workers).then(function () {
       if (failed || done !== total) return false;
       try {
-        localStorage.setItem(PACK_KEY, String(manifest.version));
+        localStorage.setItem(PACK_KEY, bootstrap ? String(packages[0].to) : String(manifest.version));
         localStorage.setItem(PACK_KEY + ':at', String(Date.now()));
         localStorage.setItem(SCHEMA_KEY, SCHEMA);
         sessionStorage.removeItem(BASE_KEY);
@@ -185,7 +187,12 @@
       local = packLocal || savedBase || BOOT_LOCAL;
     } catch (e) { local = BOOT_LOCAL; }
     try { if (!savedBase && local) sessionStorage.setItem(BASE_KEY, local); } catch (e) {}
-    if (!local) return; /* 首次打开没有本地基准，交给普通预取，不拼增量。 */
+    /* 首次打开没有完整更新包基准：以前直接 return，导致 PACK_KEY 永远为空
+       （只有包完整落盘才会写入），形成「没有基准就永不下载包 → 永远没有基准」
+       的死结，四站全量抓取产生的新压缩更新包对全新用户完全不落盘。
+       改为引导模式：只流式下载最新一包，成功后把 PACK_KEY 推进到该包版本，
+       之后每轮就能正常走增量更新包链路并触发主动刷新。 */
+    var bootstrap = !local;
     getJson(abs('data/updates/manifest.json') + '?_fresh=1&_t=' + Date.now()).then(function (manifest) {
       if (!manifest || !manifest.version || !Array.isArray(manifest.packages)) return;
 
@@ -214,12 +221,13 @@
         return;
       }
       if (cutoffN && localN && localN < cutoffN) return;
-      if (!canStream) return normalApply(manifest, localN);
+      if (!canStream) return normalApply(manifest, localN, bootstrap);
       var packages = manifest.packages.filter(function (p) {
         return p && p.to && p.file && norm(p.to) > localN;
       }).sort(function (a, b) {
         return norm(b.to).localeCompare(norm(a.to));
       });
+      if (bootstrap) packages = packages.slice(0, 1);
       if (!packages.length) return;
       var seen = Object.create(null);
       var applied = 0;
@@ -277,12 +285,13 @@
       next(0).then(function () {
         /* 一个包都没成功（浏览器流式解压能力异常 / 包全损坏）→ 回落普通载入，
            正常加载最新内容，绝不白屏。 */
-        if (!applied) return normalApply(manifest, localN);
+        if (!applied) return normalApply(manifest, localN, bootstrap);
         /* 只推进到「从最新包开始连续成功」的那一段版本。中间有一包失败时，
            下次运行会把它和更旧的包重新拉一遍，不会因单包损坏而永远卡在旧版本、
            每 10 分钟重复下载全部 26 个包。 */
         var full = firstFailed >= packages.length;
-        var safeVersion = full ? String(manifest.version)
+        var safeVersion = full
+          ? (bootstrap ? String(packages[0].to) : String(manifest.version))
           : (firstFailed > 0 ? String(packages[firstFailed - 1].to) : '');
         if (!safeVersion) return;
         try {

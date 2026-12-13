@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "929f933b",
-  "size": 1509432,
+  "hash": "f5a2ed4e",
+  "size": 1512721,
   "files": 46,
-  "generated_at": "2026-12-13 20:06:47",
+  "generated_at": "2026-12-13 20:35:00",
   "sites": {
     "mobile": {
       "updated": "2026-12-13 19:06:44",
@@ -38745,13 +38745,13 @@
     },
     {
       "path": "sw.js",
-      "size": 13607,
-      "hash": "469670de"
+      "size": 16015,
+      "hash": "5ca270e1"
     },
     {
       "path": "update-client.js",
-      "size": 15672,
-      "hash": "0fbf3124"
+      "size": 16430,
+      "hash": "5a9278cd"
     },
     {
       "path": "version.json",

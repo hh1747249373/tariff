@@ -29,11 +29,27 @@ function cacheKeys(url) {
   return keys;
 }
 
+/* 导航页有效性校验：Pages 部署瞬间可能返回 200 但正文为 0 字节的空响应。
+   一旦写进共享缓存，cacheFirstNav 会永久返回空白 HTML，页面所有脚本都不执行，
+   framework-guard 与更新包客户端也无从自愈，形成整站白屏死结。
+   写入前、读取时、SW 激活时三层都用它拦截。 */
+function htmlValid(response) {
+  if (!response || !response.ok || response.status === 206) return Promise.resolve(false);
+  var ct = (response.headers.get('content-type') || '').toLowerCase();
+  if (ct && ct.indexOf('text/html') < 0) return Promise.resolve(true);
+  return response.clone().text().then(function (t) {
+    return t.length > 1000 && /<html[\s>]/i.test(t);
+  }).catch(function () { return false; });
+}
+
 function saveNavigation(cache, url, response) {
-  if (!response || !response.ok || response.status === 206) return;
-  cacheKeys(url).forEach(function (key) {
-    cache.put(key, response.clone()).catch(function () {});
-  });
+  if (!response || !response.ok || response.status === 206) return Promise.resolve();
+  return htmlValid(response).then(function (ok) {
+    if (!ok) return;
+    cacheKeys(url).forEach(function (key) {
+      cache.put(key, response.clone()).catch(function () {});
+    });
+  }).catch(function () {});
 }
 
 /* 容量兜底：条目超限时删除最旧的一批（Cache 按写入顺序遍历，近似 LRU） */
@@ -48,10 +64,17 @@ function trimCache(cache) {
 
 function putResponse(cache, request, response) {
   if (!response || !response.ok || response.status === 206) return Promise.resolve();
-  /* 统一去掉查询串再入库：_v/_t/_d/_fresh 等变体共用一个条目，避免同一文件多份缓存 */
-  var key = request;
-  try { var u = new URL(request.url); u.search = ""; u.hash = ""; key = u.href; } catch (e) {}
-  return cache.put(key, response.clone()).then(function () { return trimCache(cache); });
+  /* 导航页（含 _fresh / _v 强制网络回来的）绝不能把空响应覆盖进缓存 */
+  var nav = false;
+  try { var u0 = new URL(request.url || request); nav = u0.pathname.slice(-1) === '/' || /\.html$/.test(u0.pathname); } catch (e) {}
+  var guard = nav ? htmlValid(response) : Promise.resolve(true);
+  return guard.then(function (ok) {
+    if (!ok) return;
+    /* 统一去掉查询串再入库：_v/_t/_d/_fresh 等变体共用一个条目，避免同一文件多份缓存 */
+    var key = request;
+    try { var u = new URL(request.url); u.search = ""; u.hash = ""; key = u.href; } catch (e) {}
+    return cache.put(key, response.clone()).then(function () { return trimCache(cache); });
+  });
 }
 
 function offlineResponse() {
@@ -70,7 +93,9 @@ self.addEventListener('install', function (event) {
       return Promise.all(FRAMEWORK.map(function (name) {
         var u = new URL(name, self.location).href;
         return fetch(u, { cache: 'reload' }).then(function (r) {
-          if (r && r.ok) return cache.put(u, r.clone());
+          if (r && r.ok) return htmlValid(r).then(function (ok) {
+            if (ok) return cache.put(u, r.clone());
+          });
         }).catch(function () {});
       }));
     }).then(function () { return self.skipWaiting(); })
@@ -87,6 +112,21 @@ self.addEventListener('activate', function (event) {
         }
         if (key.indexOf(PREFIX) === 0 && key !== CACHE) return caches.delete(key);
       }));
+    }).then(function () {
+      /* 自愈存量用户：清掉此前被写坏的 0 字节 / 损坏导航页条目。
+         不清空整个缓存（里面是用户已落盘的全部历史小包与详情分片）。 */
+      return caches.open(CACHE).then(function (cache) {
+        return cache.keys().then(function (keys) {
+          return Promise.all(keys.map(function (req) {
+            var u;
+            try { u = new URL(req.url); } catch (e) { return; }
+            if (!(u.pathname.slice(-1) === '/' || /\.html$/.test(u.pathname))) return;
+            return cache.match(req).then(function (r) {
+              return htmlValid(r).then(function (ok) { if (!ok) return cache.delete(req); });
+            }).catch(function () {});
+          }));
+        });
+      }).catch(function () {});
     }).then(function () { return self.clients.claim(); })
   );
 });
@@ -161,7 +201,7 @@ self.addEventListener('message', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
       return fetch(url.href, { cache: 'no-cache' }).then(function (response) {
-        saveNavigation(cache, url.href, response);
+        return saveNavigation(cache, url.href, response);
       }).catch(function () {});
     })
   );
@@ -186,17 +226,20 @@ function cacheFirstNav(request, url) {
   return caches.open(CACHE).then(function (cache) {
     var keys = cacheKeys(url.href);
     var hit = null;
+    function fromNet() {
+      return fetch(request, { cache: 'no-cache' }).then(function (response) {
+        return saveNavigation(cache, url.href, response).then(function () { return response; });
+      });
+    }
     return keys.reduce(function (p, key) {
       return p.then(function (found) {
         if (found || hit) return found;
         return cache.match(key).then(function (r) { if (r) hit = r; return r; });
       });
     }, Promise.resolve(null)).then(function () {
-      if (hit) return hit;
-      return fetch(request, { cache: 'no-cache' }).then(function (response) {
-        saveNavigation(cache, url.href, response);
-        return response;
-      });
+      /* 命中的缓存若为空/损坏：强制回源修复，绝不把空白 HTML 交给页面 */
+      if (hit) return htmlValid(hit).then(function (ok) { return ok ? hit : fromNet(); });
+      return fromNet();
     });
   });
 }
