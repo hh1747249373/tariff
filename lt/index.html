@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="e080e68b" data-theme="light" data-op="unicom">
+<html lang="zh-CN" data-fw-hash="954758f8" data-theme="light" data-op="unicom">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -2307,7 +2307,7 @@ function renderHistory(){
   hint.textContent = "共 " + list.length + " 次变更记录";
   if(!list.length){ box.innerHTML = '<div style="color:var(--tx3);font-size:13px">暂无变更记录</div>'; return; }
   if(!HIST_INIT){
-    HIST_INIT = true; HIST_ALL = false; HIST_SHOW = 15;
+    HIST_INIT = true; HIST_ALL = false; HIST_SHOW = list.length;  /* 与主站一致：全部展示，不截断历史 */
     HIST_OPEN = {}; HIST_POPEN = {};
     for(var q0 = 0; q0 < list.length; q0++){ HIST_OPEN[list[q0].hi] = (q0 === 0); }
   }
