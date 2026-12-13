@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="ece4fd99" data-theme="light" data-op="mobile">
+<html lang="zh-CN" data-fw-hash="a7e39743" data-theme="light" data-op="mobile">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -1467,7 +1467,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
             <li><b>更新方式：</b>自动定时抓取比对，有变化即刷新本页</li>
             <li><b>数据口径：</b>以官网「适用地区」「适用范围」字段为准</li>
             <li><b>免责声明：</b>办理业务请以营业厅 / 官方客服信息为准</li>
-            <li><b>版本号：</b><span id="fwHash">ece4fd99</span></li>
+            <li><b>版本号：</b><span id="fwHash">a7e39743</span></li>
           </ul>
         </div>
       </div>
@@ -2611,7 +2611,10 @@ function loadHistory(){
   /* 缓存优先直出：SW cacheFirstSWR 后台回源更新缓存，配合 1KB 的
      history_version.json 轻量轮询（checkHistoryVersion）保证新鲜度，
      不再每次强制 no-store 回源 13MB 全量——那是慢网下的主要失败来源。 */
-  HIST_P = __j(DATA_BASE + "history.json").then(function(hist){
+  /* 变化历史已改为按天小压缩包：优先从本地框架已落盘的小包合并，
+     无小包能力/首次打开时回落普通 history.json，绝不白屏。 */
+  HIST_P = (window.__tariffHistory ? window.__tariffHistory.load()
+              : __j(DATA_BASE + "history.json")).then(function(hist){
     HIST_P = null;
     HIST_FAILS = 0;
     D.history = __normHist(hist || []);
@@ -3262,9 +3265,10 @@ function ckRestart(){
 function ckDelta(pname, u, tt){
   // 变化后再拉一次历史，补上「新增/下架/修改」明细
   var st = document.getElementById("ckStat"), mt = document.getElementById("ckMeta");
-  fetch(DATA_BASE + "history.json?_=" + Date.now(), {cache:"no-store"}).then(function(r){
-    return r.ok ? r.json() : null;
-  }).then(function(h){
+  (window.__tariffHistory ? window.__tariffHistory.load()
+    : fetch(DATA_BASE + "history.json?_=" + Date.now(), {cache:"no-store"}).then(function(r){
+        return r.ok ? r.json() : null;
+      })).then(function(h){
     var v = null;
     if(h && h.length){ var last = h[h.length - 1]; v = last[CK.prov] || null; }
     var a = (v && v.added) || 0, rm = (v && v.removed) || 0, md = (v && v.modified) || 0;
@@ -3460,9 +3464,10 @@ function ldFlash(){
 function ldRefresh(cb){
   if(LD.q){ LD.q.push(cb); return; }
   LD.q = [cb];
-  fetch(DATA_BASE + "history.json?_=" + Date.now(), {cache:"no-store"}).then(function(r){
-    return r.ok ? r.json() : null;
-  }).then(function(h){
+  (window.__tariffHistory ? window.__tariffHistory.load()
+    : fetch(DATA_BASE + "history.json?_=" + Date.now(), {cache:"no-store"}).then(function(r){
+        return r.ok ? r.json() : null;
+      })).then(function(h){
     LD.hist = h || null;          // 缓存：检测弹窗的省份选择器要用「最新一次变化次数」
     var v = null, ts = "";
     if(h && h.length){
@@ -6190,6 +6195,7 @@ function __startBoot(){
   setInterval(function(){ prefetchStatus(true); }, 300000);
 })();
 </script>
+<script src="history-pack-client.js" defer></script>
 <script src="update-client.js" defer></script>
 <script src="prefetch.js" defer></script>
 </body>

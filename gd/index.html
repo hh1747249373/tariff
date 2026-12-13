@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="ece4fd99" data-theme="light" data-op="broadnet">
+<html lang="zh-CN" data-fw-hash="a7e39743" data-theme="light" data-op="broadnet">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -2109,7 +2109,10 @@ function scheduleHistRetry(){
 function loadHistory(){
   if(HIST_P){ return HIST_P; }
   if(HIST_LOADED){ return Promise.resolve(D.history); }
-  HIST_P = __j(DATA_BASE + "history.json").then(function(hist){
+  /* 变化历史已改为按天小压缩包：优先从本地框架已落盘的小包合并，
+     无小包能力/首次打开时回落普通 history.json，绝不白屏。 */
+  HIST_P = (window.__tariffHistory ? window.__tariffHistory.load()
+              : __j(DATA_BASE + "history.json")).then(function(hist){
     HIST_P = null;
     HIST_FAILS = 0;
     D.history = __normHist(hist || []);
@@ -3986,6 +3989,7 @@ if(document.readyState === "loading"){
   setTimeout(cleanUrl, 1500);
 })();
 </script>
+<script src="../history-pack-client.js" defer></script>
 <script src="../update-client.js" defer></script>
 <script src="../prefetch.js" defer></script>
 </body>

@@ -7,7 +7,7 @@
    - 缓存键忽略查询串；条目长期保留，仅在同前缀大版本升级时清理旧版本缓存。
    主站与三个子站共用同一个缓存命名空间（tariff-site-v*），子站页面/数据都落在主站这份缓存下，
    长期保留；版本升级只清理旧大版本缓存。 */
-var VERSION = 'v10';
+var VERSION = 'v11';
 var PREFIX = 'tariff-site-';
 var CACHE = PREFIX + VERSION;
 var ROOT = new URL('./', self.location).href;
@@ -62,6 +62,7 @@ function offlineResponse() {
 
 /* 框架文件（页面骨架、导航、图标、manifest）随 SW 一起预缓存，离线也能直接打开 */
 var FRAMEWORK = ['index.html', 'nav.html', 'manifest.json', 'logo.png', 'prefetch.js', 'update-client.js', 'line-router.js', 'framework-guard.js',
+  'history-pack-client.js',
   'lt/index.html', 'dx/index.html', 'gd/index.html']; /* 三个子站框架也一并缓存，切换即时出壳 */
 
 self.addEventListener('install', function (event) {
@@ -247,7 +248,7 @@ self.addEventListener('fetch', function (event) {
   if (url.pathname === new URL('./sw.js', self.location).pathname) return;
 
   /* 框架版本号与内容包清单必须实时：本地/线上哈希不一致时守卫据此主动刷新 */
-  if (/\/(framework|site-bundle)\.json$/.test(url.pathname) || url.searchParams.has('_fresh')) {
+  if (/\/(framework|site-bundle|version-days)\.json$/.test(url.pathname) || url.searchParams.has('_fresh')) {
     event.respondWith(networkFirst(request, url));
     return;
   }
@@ -258,6 +259,22 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  /* 变化历史小包清单：必须实时，清单变化即驱动版本号与缺口补齐 */
+  if (/\/data\/hpacks\/manifest\.json$/.test(url.pathname)) {
+    event.respondWith(networkFirst(request, url));
+    return;
+  }
+  /* 小包本体 .json.gz：流式下载，网络优先（不按时间掐断） */
+  if (/\/data\/hpacks\/[^/]+\.json\.gz$/.test(url.pathname)) {
+    event.respondWith(networkFirst(request, url));
+    return;
+  }
+  /* 解压落盘后的小包缓存条目 data/hpacks/day-*.json：服务器上没有同名文件，
+     命中缓存直接返回，绝不回源（否则必然 404）。 */
+  if (/\/data\/hpacks\/[^/]+\.json$/.test(url.pathname)) {
+    event.respondWith(cacheFirstImmutable(request));
+    return;
+  }
   /* 历史分片不可变，命中缓存直接返回 */
   if (/\/data\/hist\/[^/]+\.json$/.test(url.pathname)) {
     event.respondWith(cacheFirstImmutable(request));

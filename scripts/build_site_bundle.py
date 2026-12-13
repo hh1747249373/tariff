@@ -33,7 +33,7 @@ SITE_DIRS = {"mobile": "", "unicom": "lt/", "telecom": "dx/", "gb": "gd/"}
 # 打进压缩包的框架文件
 FRAMEWORK = [
     "index.html", "sw.js", "line-router.js", "update-client.js", "prefetch.js",
-    "framework-guard.js", "manifest.json", "version.json", "nav.html", "_headers",
+    "framework-guard.js", "history-pack-client.js", "manifest.json", "version.json", "nav.html", "_headers",
     "logo.png",
     "lt/index.html", "lt/sw.js", "lt/version.json", "lt/unicom_logo.webp",
     "dx/index.html", "dx/sw.js", "dx/version.json", "dx/telecom_logo.webp",
@@ -43,6 +43,7 @@ FRAMEWORK = [
 CORE_DATA = [
     "data/latest.json", "data/history_recent.json", "data/history_version.json",
     "data/fetch_status.json", "data/announce.json", "data/updates/manifest.json",
+    "data/hpacks/manifest.json",
 ]
 # 内容索引扫描范围：四站 data/ 全部文件 + 框架文件
 SCAN_SKIP_SUFFIX = {".pyc", ".tmp", ".log"}

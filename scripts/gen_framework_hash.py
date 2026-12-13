@@ -29,7 +29,7 @@ PLACEHOLDER = "__FRAMEWORK_HASH__"
 # 参与哈希的框架文件（有序，缺文件跳过但不改变其它文件顺序）
 FRAMEWORK_FILES = [
     "index.html", "sw.js", "line-router.js", "update-client.js",
-    "prefetch.js", "framework-guard.js", "manifest.json", "version.json",
+    "prefetch.js", "framework-guard.js", "history-pack-client.js", "manifest.json", "version.json",
     "nav.html", "push-center.html",
     "lt/index.html", "lt/sw.js", "lt/version.json",
     "dx/index.html", "dx/sw.js", "dx/version.json",
@@ -39,11 +39,18 @@ FRAMEWORK_FILES = [
 DATA_FILES = [
     "site-bundle.json",
     "data/latest.json", "data/history_version.json", "data/updates/manifest.json",
-    "data/fetch_status.json",
+    "data/fetch_status.json", "data/hpacks/manifest.json",
     "lt/data/latest.json", "lt/data/history_version.json", "lt/data/updates/manifest.json",
+    "lt/data/hpacks/manifest.json",
     "dx/data/latest.json", "dx/data/history_version.json", "dx/data/updates/manifest.json",
+    "dx/data/hpacks/manifest.json",
     "gd/data/latest.json", "gd/data/history_version.json", "gd/data/updates/manifest.json",
+    "gd/data/hpacks/manifest.json",
 ]
+# 说明：site-bundle.json 的 contents 已含四站 data/hpacks/*.json.gz 的哈希，
+# 因此任一站点出现新的变化历史小包都会改变 site-bundle.json → 改变这里的
+# 框架版本号前八位；version-days.json 刻意不参与，避免「记录哈希→哈希又变」
+# 的自引用循环。
 SITE_DIRS = {"mobile": "", "unicom": "lt/", "telecom": "dx/", "gb": "gd/"}
 
 # 四页 HTML 中的版本号位置：计算哈希前统一补齐为占位符

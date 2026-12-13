@@ -27,6 +27,10 @@ on:
       - 'update-client.js'
       - 'prefetch.js'
       - 'framework-guard.js'
+      - 'history-pack-client.js'
+      - 'version-days.json'
+      - 'scripts/build_history_packs.py'
+      - 'scripts/gen_version_days.py'
       - 'version.json'
       - 'lt/version.json'
       - 'dx/version.json'
@@ -56,16 +60,21 @@ jobs:
       - name: 缓存四站点内容并重算框架版本号
         run: |
           set -e
-          # 两轮保证「写版本号 → 重打包 → 重算哈希」收敛；脚本已做占位符归一化，幂等
+          # 四站任一处出现新的变化历史小包就重新生成小包并轮更 30 天版本号台账
+          python3 scripts/build_history_packs.py
+          # 两轮保证「写版本号 → 重打包 → 重算哈希 → 记台账」收敛；脚本幂等
           python3 scripts/build_site_bundle.py
           python3 scripts/gen_framework_hash.py
+          python3 scripts/gen_version_days.py
           python3 scripts/build_site_bundle.py
           python3 scripts/gen_framework_hash.py
+          python3 scripts/gen_version_days.py
 
       - name: 自检（包可解压、四页哈希一致、版本号已补齐）
         run: |
           set -e
           python3 scripts/gen_framework_hash.py --check
+          python3 scripts/build_history_packs.py --check
           python3 - <<'PY'
           import json, re, zipfile, hashlib, pathlib
           fw = json.load(open('framework.json', encoding='utf-8'))
@@ -95,9 +104,10 @@ jobs:
           set -e
           git config user.name "tariff-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add framework.json site-bundle.json site-bundle.zip \
-                  index.html lt/index.html dx/index.html gd/index.html
-          BAD="$(git diff --cached --name-only | grep -vE '^(framework\.json|site-bundle\.json|site-bundle\.zip|(index\.html|lt/index\.html|dx/index\.html|gd/index\.html))$' || true)"
+          git add framework.json site-bundle.json site-bundle.zip version-days.json \
+                  index.html lt/index.html dx/index.html gd/index.html \
+                  data/hpacks lt/data/hpacks dx/data/hpacks gd/data/hpacks
+          BAD="$(git diff --cached --name-only | grep -vE '^(framework\.json|site-bundle\.json|site-bundle\.zip|version-days\.json|(index\.html|lt/index\.html|dx/index\.html|gd/index\.html)|((lt|dx|gd)/)?data/hpacks/)' || true)"
           if [ -n "$BAD" ]; then echo "::error::检测到非预期文件被暂存，已中止"; echo "$BAD"; exit 1; fi
           if git diff --cached --quiet; then
             echo "内容无变化，跳过提交"
@@ -111,13 +121,17 @@ jobs:
             echo "[warn] push 失败，重新对齐后重试 ($i/5)"
             git fetch origin main
             git reset --hard FETCH_HEAD
+            python3 scripts/build_history_packs.py
             python3 scripts/build_site_bundle.py
             python3 scripts/gen_framework_hash.py
+            python3 scripts/gen_version_days.py
             python3 scripts/build_site_bundle.py
             python3 scripts/gen_framework_hash.py
-            git add framework.json site-bundle.json site-bundle.zip \
-                    index.html lt/index.html dx/index.html gd/index.html
-            BAD="$(git diff --cached --name-only | grep -vE '^(framework\.json|site-bundle\.json|site-bundle\.zip|(index\.html|lt/index\.html|dx/index\.html|gd/index\.html))$' || true)"
+            python3 scripts/gen_version_days.py
+            git add framework.json site-bundle.json site-bundle.zip version-days.json \
+                    index.html lt/index.html dx/index.html gd/index.html \
+                    data/hpacks lt/data/hpacks dx/data/hpacks gd/data/hpacks
+            BAD="$(git diff --cached --name-only | grep -vE '^(framework\.json|site-bundle\.json|site-bundle\.zip|version-days\.json|(index\.html|lt/index\.html|dx/index\.html|gd/index\.html)|((lt|dx|gd)/)?data/hpacks/)' || true)"
             if [ -n "$BAD" ]; then echo "::error::重试时检测到非预期文件，已中止"; echo "$BAD"; exit 1; fi
             git commit -q -m "chore(framework): 缓存四站点内容并重算版本号 retry$i" || true
             sleep 8

@@ -5,8 +5,9 @@
      缓存优先 + 后台更新（stale-while-revalidate）。老用户先读本地缓存秒开/离线可用，
      后台静默回源比对，服务端有更新则覆盖缓存，新增内容一并入库；无缓存才回源并写入。
    - 缓存键忽略查询串；条目长期保留，仅在同前缀大版本升级时清理旧版本缓存。
-   子站 Service Worker 与主站共用同一份缓存（tariff-site-v*）。 */
-var VERSION = 'v8';
+   子站 Service Worker 与主站共用同一份缓存（tariff-site-v11）；
+   变化历史小包由四站客户端流式落盘到这份缓存，跨站补齐互不重复。 */
+var VERSION = 'v11';
 var PREFIX = 'tariff-site-';
 var CACHE = PREFIX + VERSION;
 var OLD_PREFIXES = ['tariff-cache-', 'tariff-lt-cache-', 'tariff-dx-cache-', 'tariff-gd-cache-'];
@@ -245,6 +246,22 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  /* 变化历史小包清单：必须实时，清单变化即驱动版本号与缺口补齐 */
+  if (/\/data\/hpacks\/manifest\.json$/.test(url.pathname)) {
+    event.respondWith(networkFirst(request, url));
+    return;
+  }
+  /* 小包本体 .json.gz：流式下载，网络优先（不按时间掐断） */
+  if (/\/data\/hpacks\/[^/]+\.json\.gz$/.test(url.pathname)) {
+    event.respondWith(networkFirst(request, url));
+    return;
+  }
+  /* 解压落盘后的小包缓存条目 data/hpacks/day-*.json：服务器上没有同名文件，
+     命中缓存直接返回，绝不回源（否则必然 404）。 */
+  if (/\/data\/hpacks\/[^/]+\.json$/.test(url.pathname)) {
+    event.respondWith(cacheFirstImmutable(request));
+    return;
+  }
   /* 历史分片不可变，命中缓存直接返回 */
   if (/\/data\/hist\/[^/]+\.json$/.test(url.pathname)) {
     event.respondWith(cacheFirstImmutable(request));
