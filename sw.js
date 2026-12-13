@@ -7,7 +7,7 @@
    - 缓存键忽略查询串；条目长期保留，仅在同前缀大版本升级时清理旧版本缓存。
    主站与三个子站共用同一个缓存命名空间（tariff-site-v*），子站页面/数据都落在主站这份缓存下，
    长期保留；版本升级只清理旧大版本缓存。 */
-var VERSION = 'v9';
+var VERSION = 'v10';
 var PREFIX = 'tariff-site-';
 var CACHE = PREFIX + VERSION;
 var ROOT = new URL('./', self.location).href;
@@ -61,7 +61,7 @@ function offlineResponse() {
 }
 
 /* 框架文件（页面骨架、导航、图标、manifest）随 SW 一起预缓存，离线也能直接打开 */
-var FRAMEWORK = ['index.html', 'nav.html', 'manifest.json', 'logo.png', 'prefetch.js', 'update-client.js', 'line-router.js',
+var FRAMEWORK = ['index.html', 'nav.html', 'manifest.json', 'logo.png', 'prefetch.js', 'update-client.js', 'line-router.js', 'framework-guard.js',
   'lt/index.html', 'dx/index.html', 'gd/index.html']; /* 三个子站框架也一并缓存，切换即时出壳 */
 
 self.addEventListener('install', function (event) {
@@ -246,14 +246,14 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === new URL('./sw.js', self.location).pathname) return;
 
-  /* 抓取状态实时性要求最高：网络优先，失败才回退缓存，避免读到旧快照 */
-  if (/\/data\/fetch_status\.json$/.test(url.pathname)) {
+  /* 框架版本号与内容包清单必须实时：本地/线上哈希不一致时守卫据此主动刷新 */
+  if (/\/(framework|site-bundle)\.json$/.test(url.pathname) || url.searchParams.has('_fresh')) {
     event.respondWith(networkFirst(request, url));
     return;
   }
 
-  /* 页面要求新鲜数据（自动纠偏刷新）时绕过缓存，直连网络 */
-  if (url.searchParams.has("_fresh")) {
+  /* 抓取状态实时性要求最高：网络优先，失败才回退缓存，避免读到旧快照 */
+  if (/\/data\/fetch_status\.json$/.test(url.pathname)) {
     event.respondWith(networkFirst(request, url));
     return;
   }

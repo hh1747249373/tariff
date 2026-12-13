@@ -19,6 +19,16 @@
     raw: { base: 'https://raw.githubusercontent.com/rdtscx/tariff/main/', name: 'raw.githubusercontent' }
   };
   var TIMEOUT = 8000;
+  /* 大文件超时：主站 history.json 解压后 13MB+（gzip 传输约 1.8MB），
+     慢网/移动端下 8s 常常连 body 都读不完；一旦超时就切 jsDelivr/raw，
+     备用线路返回未压缩的 13MB，8s 更不可能完成，最终「三线全不可用」
+     让 loadHistory 抛错并清空整个时间线。按文件量级放宽，不再误杀。 */
+  function timeoutOf(rel) {
+    if (/\/history\.json$/.test(rel)) return 60000;
+    if (/\/history_recent\.json$/.test(rel)) return 45000;
+    if (/\/qindex\.json$/.test(rel)) return 30000;
+    return TIMEOUT;
+  }
   var state = {
     line: 'github', failures: 0, degradedUntil: 0, switched: 0,
     probes: {}, lastError: '', best: 'github', startedAt: Date.now()
@@ -87,7 +97,7 @@
       if (i >= order.length) return Promise.reject(new Error('数据线路全部不可用: ' + state.lastError));
       var line = order[i++];
       var target = line === 'github' ? u.href : altUrl(line, rel);
-      return timed(target, init, TIMEOUT).then(function (resp) {
+      return timed(target, init, timeoutOf(rel)).then(function (resp) {
         if (!resp) throw new Error('空响应');
         /* 明确 4xx 是资源本身不存在（如历史分片缺失），换线重试没有意义 */
         if (resp.status >= 400 && resp.status < 500) return resp;

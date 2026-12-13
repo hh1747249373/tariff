@@ -1,0 +1,72 @@
+/* 框架版本守卫：本地版本号与线上 framework.json 不一致时主动刷新本地资源。
+   参考 tc 站点二级设置页的哈希比对 + 主动更新方式：
+     - 本地哈希写在 <html data-fw-hash="xxxxxxxx">，由 scripts/gen_framework_hash.py
+       在每次站点/业务更新时计算（内容 SHA-256 前 8 位）并补齐写入；
+     - 线上哈希来自 framework.json（带 _fresh 走 SW 网络优先，必拿最新）；
+     - 不一致即清旧缓存 + SW update + 重载，让本地框架与线上一致；
+     - 同一会话只自动刷新一次、60 秒冷却，避免缓存未就绪时反复重载成死循环。 */
+(function () {
+  'use strict';
+  if (!/^https?:$/.test(location.protocol) || !('fetch' in window)) return;
+  var LOCAL = String(document.documentElement.getAttribute('data-fw-hash') || '')
+    .toLowerCase().slice(0, 8);
+  if (!/^[0-9a-f]{8}$/.test(LOCAL)) return;
+
+  var KEY = 'tariffFwSync.v1';
+  /* 主站与子站都指向仓库根的那份 framework.json（子站退一级） */
+  var URL = /\/(lt|dx|gd)\//.test(location.pathname) ? '../framework.json' : 'framework.json';
+  var busy = false, reloading = false;
+
+  function lastSync() {
+    try { return parseInt(sessionStorage.getItem(KEY) || '0', 10) || 0; } catch (e) { return 0; }
+  }
+  function markSync() {
+    try { sessionStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+  }
+  function reload() {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  }
+  function refresh() {
+    if (busy) return;
+    busy = true;
+    markSync();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg) reg.update().catch(function () {});
+      }).catch(function () {});
+      /* 清掉本站共享缓存：新框架的数据/脚本不能被旧快照挡住 */
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (ks) {
+          (ks || []).forEach(function (k) {
+            if (/^tariff-site-v/.test(k)) caches.delete(k);
+          });
+        }).catch(function () {});
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', reload);
+    }
+    setTimeout(reload, 1800);
+  }
+  function check() {
+    if (busy || reloading) return;
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 6000) : null;
+    fetch(URL + '?_fresh=1&cb=' + Date.now(),
+      { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (timer) clearTimeout(timer);
+        if (!j || !j.hash) return;
+        var remote = String(j.hash).toLowerCase().slice(0, 8);
+        if (!/^[0-9a-f]{8}$/.test(remote) || remote === LOCAL) return;
+        if (Date.now() - lastSync() < 60000) return;
+        refresh();
+      })
+      .catch(function () { if (timer) clearTimeout(timer); });
+  }
+  setTimeout(check, 2500);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') check();
+  });
+})();
