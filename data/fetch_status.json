@@ -29,8 +29,8 @@
   {
    "key": "telecom",
    "name": "中国电信",
-   "fetch": "2026-12-13 17:29:47",
-   "changed": false,
+   "fetch": "2026-12-13 15:18:49",
+   "changed": true,
    "add": 6,
    "del": 0,
    "mod": 0,
@@ -42,7 +42,7 @@
   {
    "key": "gb",
    "name": "中国广电",
-   "fetch": "2026-12-13 17:24:54",
+   "fetch": "2026-12-13 15:07:11",
    "changed": false,
    "add": 7,
    "del": 0,
