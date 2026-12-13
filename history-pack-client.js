@@ -130,6 +130,16 @@
     /* data/hpacks/day-20261213.json.gz → data/hpacks/day-20261213.json */
     return (item._root ? rootAbs : siteAbs)(f.replace(/\.gz$/, ''));
   }
+  /* 台账键统一用「解析后的同源绝对路径」，而不是清单里的 item.file。
+     四站清单的 file 都是相对站点根的 data/hpacks/day-*.json.gz（不带 lt/ 等前缀），
+     若直接拿它当键，四站共用的同一份 localStorage 台账会互相覆盖：
+     主站打开时看到的是子站写下的哈希，于是把已有小包误判为「新包」重复下载。
+     规范化后：主站 /tariff/data/hpacks/...、子站 /tariff/lt/data/hpacks/...，
+     且与 version-days.json 里相对仓库根的跨站包解析结果完全一致，天然去重。 */
+  function packKey(item) {
+    var u = item._url || packUrl(item);
+    try { return new URL(u, location.href).pathname; } catch (e) { return String(item.file || ''); }
+  }
   function detailBase(item) {
     if (!item._root) return SITE;
     var m = /^(lt|dx|gd)\//.exec(String(item.file || ''));
@@ -260,10 +270,13 @@
     var led = ledger();
     var need = [], seen = Object.create(null);
     function add(item) {
-      var k = String(item.file || '');
+      var k = packKey(item);
       if (!k || seen[k]) return;
       seen[k] = 1;
       if (led[k] === item.hash) return;
+      /* 兼容旧台账（键为不带站点前缀的 item.file）：哈希一致时视为已落盘，
+         避免老用户升级后一次性全量重下；哈希不一致说明被子站覆盖过，仍需补。 */
+      if (led[String(item.file || '')] === item.hash) return;
       need.push(item);
     }
     /* 1) 当前站点清单里的全部小包（近 30 天 + 归档） */
@@ -340,7 +353,7 @@
             });
             return applyFiles(files).then(function (ok) {
               if (!ok) { failed++; return next(i + 1); }
-              led[item.file] = item.hash;
+              led[packKey(item)] = item.hash;
               saveLedger(led);
               applied++;
               if (!first) {
