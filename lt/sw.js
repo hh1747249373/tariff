@@ -278,7 +278,7 @@ self.addEventListener('fetch', function (event) {
   }
 
   /* 预取脚本本身走网络优先，保证策略修复能立即生效，不被旧缓存挡住 */
-  if (/\/prefetch\.js$/.test(url.pathname)) {
+  if (/\/(prefetch|update-client|history-pack-client|framework-guard)\.js$/.test(url.pathname)) {
     event.respondWith(networkFirst(request, url));
     return;
   }

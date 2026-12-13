@@ -12,8 +12,9 @@
            · 包内详情 → data/hist/<文件>.json
      3) 完全落盘后触发一次刷新页面；刷新前让 SW 重新缓存导航页，
         使关于页展示的版本号同步更新；
-     4) 页面 loadHistory 改为调用 window.__tariffHistory.load()，从已落盘的
-        小包合并出完整历史，不再一次性拉 13MB 明文 history.json。
+     4) 页面 loadHistory 改为调用 window.__tariffHistory.load()，优先从已落盘的
+        小包合并出完整历史；小包尚未落全时以完整 history.json 为展示基线兜底，
+        保证任何情况下历史条目一条不少、绝不变空。
 
    七天缺口补齐：
      本地展示的版本号（<html data-fw-hash>）若命中 version-days.json 台账
@@ -192,30 +193,43 @@
       window.addEventListener('tariff-hist-pack-first', finish);
     });
   }
+  /* 完整历史基线：小包未落全 / 清单 404 / 缓存被清时，直接读本站点完整
+     history.json（SW 走 cacheFirstSWR，命中缓存秒开）。这是「历史绝不丢失」
+     的最后一道兜底——小包只是加速与增量，绝不是唯一数据源。 */
+  function fullHistory() {
+    return fetch(SITE + 'data/history.json', { cache: 'default' }).then(function (r) {
+      return r && r.ok ? r.json() : null;
+    }).then(function (h) {
+      if (Array.isArray(h) && h.length) { state.mode = 'full'; return h; }
+      state.mode = 'pending';
+      return [];
+    }).catch(function () { state.mode = 'pending'; return []; });
+  }
   function load() {
     return getJson(HP + 'manifest.json?_fresh=1&_t=' + Date.now()).then(function (m) {
-      if (!m || !Array.isArray(m.days)) return fallback();
+      if (!m || !Array.isArray(m.days)) return fullHistory();
       var list = (m.days || []).concat(m.archive || []);
-      if (!list.length) return fallback();
+      if (!list.length) return fullHistory();
+      var expect = Number(m.count || 0) || 0;
       return mergePacks(list).then(function (entries) {
-        if (entries.length) { state.mode = 'packs'; return entries; }
-        return waitFirstPack().then(function () { return mergePacks(list); }).then(function (e) {
-          state.mode = e.length ? 'packs' : 'pending';
-          return e;
+        /* 小包已落全 → 直接用小包，零大文件请求 */
+        if (entries.length && (!expect || entries.length >= expect)) {
+          state.mode = 'packs';
+          return entries;
+        }
+        /* 小包还缺（含首次打开、旧框架被清、清单异常）：以完整 history.json
+           为展示基线，保证一条历史都不少；后台 run() 继续流式补包，
+           完全落盘后自动刷新，下次即可切回 packs 模式。 */
+        state.expected = expect;
+        return fullHistory().then(function (full) {
+          if (full.length) return full;
+          return waitFirstPack().then(function () { return mergePacks(list); }).then(function (e) {
+            state.mode = e.length ? 'packs' : 'pending';
+            return e;
+          });
         });
       });
-    }).catch(function () { return fallback(); });
-  }
-  /* 仅用于不支持 CacheStorage 的老浏览器：回落普通大文件，保证不白屏 */
-  function fallback() {
-    if (!('caches' in window) || !caches.keys) {
-      state.mode = 'fallback';
-      return fetch(SITE + 'data/history.json', { cache: 'default' }).then(function (r) {
-        return r && r.ok ? r.json() : [];
-      }).catch(function () { return []; });
-    }
-    state.mode = 'pending';
-    return Promise.resolve([]);
+    }).catch(function () { return fullHistory(); });
   }
   window.__tariffHistory = { load: load, state: state };
 

@@ -291,7 +291,7 @@ self.addEventListener('fetch', function (event) {
   }
 
   /* 预取/更新客户端脚本走网络优先，保证策略修复能立即生效，不被旧缓存挡住 */
-  if (/\/(prefetch|update-client)\.js$/.test(url.pathname)) {
+  if (/\/(prefetch|update-client|history-pack-client|framework-guard)\.js$/.test(url.pathname)) {
     event.respondWith(networkFirst(request, url));
     return;
   }

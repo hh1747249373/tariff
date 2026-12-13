@@ -3,7 +3,9 @@
      - 本地哈希写在 <html data-fw-hash="xxxxxxxx">，由 scripts/gen_framework_hash.py
        在每次站点/业务更新时计算（内容 SHA-256 前 8 位）并补齐写入；
      - 线上哈希来自 framework.json（带 _fresh 走 SW 网络优先，必拿最新）；
-     - 不一致即清旧缓存 + SW update + 重载，让本地框架与线上一致；
+     - 不一致即 SW update + 带版本参数的强制网络重载，让本地框架与线上一致；
+       绝不清空 tariff-site-v* 共享缓存（里面是用户已落盘的全部历史小包，
+       清掉等于删除变化历史），只做增量补包；
      - 同一会话只自动刷新一次、60 秒冷却，避免缓存未就绪时反复重载成死循环。 */
 (function () {
   'use strict';
@@ -33,21 +35,26 @@
     if (busy) return;
     busy = true;
     markSync();
+    /* 绝不清空共享框架缓存：tariff-site-v* 里存着用户已落盘的全部历史小包与
+       详情分片，清掉等于把「变化历史」全删了。改为 SW 更新 + 带 _fresh 的
+       强制网络刷新，让新框架/脚本生效，本地历史资产原样保留。 */
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistration().then(function (reg) {
         if (reg) reg.update().catch(function () {});
       }).catch(function () {});
-      /* 清掉本站共享缓存：新框架的数据/脚本不能被旧快照挡住 */
-      if (window.caches && caches.keys) {
-        caches.keys().then(function (ks) {
-          (ks || []).forEach(function (k) {
-            if (/^tariff-site-v/.test(k)) caches.delete(k);
-          });
-        }).catch(function () {});
-      }
       navigator.serviceWorker.addEventListener('controllerchange', reload);
     }
-    setTimeout(reload, 1800);
+    /* 顺带触发一次补包：只补缺口，不做全量重建 */
+    try {
+      window.dispatchEvent(new CustomEvent('tariff-hist-gap', { detail: { local: LOCAL } }));
+    } catch (e) {}
+    setTimeout(function () {
+      var u = location.href.split('#')[0]
+        .replace(/([?&])_(t|fresh|sync|r|hpacks)=[^&]*/g, '$1')
+        .replace(/[?&]$/, '').replace(/\?&/g, '?');
+      u += (u.indexOf('?') >= 0 ? '&' : '?') + '_fresh=1&_t=' + Date.now();
+      location.replace(u);
+    }, 1800);
   }
   /* 30 天轮更版本号台账里，本地版本号落在近 7 天中的某一天时，
      说明本地框架只是落后几天：不做全量清缓存重建，改由

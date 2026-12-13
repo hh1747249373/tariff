@@ -251,6 +251,10 @@ jobs:
           cp -a /tmp/art/data ./data.new || { echo "::error::data 复制失败，中止"; exit 1; }
           rm -rf data
           mv data.new data || { echo "::error::data 替换失败，中止"; exit 1; }
+          # ★ 历史资产保护：整目录替换会把 data/hist 历史详情分片覆写成 {}、
+          #   把 data/hpacks 小包删掉（曾导致 459 条历史详情全空）。
+          #   在 git add 前以 FETCH_HEAD 为基线只补齐、绝不删除。
+          python3 scripts/protect_history_assets.py --dir data || { echo "::error::历史资产保护未通过，中止提交"; exit 1; }
           # 恢复本轮新快照，避免 git reset --hard 把它打回 09-12 旧版本
           if [ "$(find /tmp/art/snap -maxdepth 1 -type f -name '*.json' | wc -l)" -gt 0 ]; then
             mkdir -p pipelines/mobile/snapshots

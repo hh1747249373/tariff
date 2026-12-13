@@ -147,6 +147,7 @@ jobs:
             git reset --hard FETCH_HEAD
             rm -rf lt/data
             cp -a /tmp/art/data lt/data || { echo "::error::data 复制失败"; exit 1; }
+            python3 scripts/protect_history_assets.py --dir lt/data || { echo "::error::历史资产保护未通过，中止提交"; exit 1; }
             git add -A lt/data
             git add -f lt/data/updates 2>/dev/null || true
             BAD="$(git diff --cached --name-only | grep -vE '^lt/data/' || true)"

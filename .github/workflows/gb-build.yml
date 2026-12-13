@@ -73,6 +73,7 @@ jobs:
             git reset --hard FETCH_HEAD
             rm -rf gd/data
             cp -a /tmp/art/data gd/data || { echo "::error::data 复制失败"; exit 1; }
+            python3 scripts/protect_history_assets.py --dir gd/data || { echo "::error::历史资产保护未通过，中止提交"; exit 1; }
             git add -A gd/data
             git add -f gd/data/updates 2>/dev/null || true
             BAD="$(git diff --cached --name-only | grep -vE '^gd/data/' || true)"
