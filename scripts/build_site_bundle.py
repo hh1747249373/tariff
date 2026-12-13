@@ -91,8 +91,8 @@ def content_index():
                 raw = open(p, "rb").read()
             except OSError:
                 continue
-            items.append({"path": r, "size": len(raw),
-                          "hash": digest8(normalize_html(raw) if r.endswith(".html") else raw)})
+            norm = normalize_html(raw) if r.endswith(".html") else raw
+            items.append({"path": r, "size": len(norm), "hash": digest8(norm)})
     items.sort(key=lambda x: x["path"])
     return items
 
@@ -140,11 +140,14 @@ def main():
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for rel in files:
             raw = open(os.path.join(ROOT, rel), "rb").read()
-            put_deterministic(z, rel, raw)
+            # HTML 里的版本号回填位统一替换为占位符后再入包：
+            # 否则「重算版本号 → zip 字节变 → size 变 → 版本号又变」会自引用死循环。
+            packed = normalize_html(raw) if rel.endswith(".html") else raw
+            put_deterministic(z, rel, packed)
             # 包哈希：有序「路径 + 内容哈希」序列，补齐 8 位
             h.update(rel.encode("utf-8"))
             h.update(b"\0")
-            h.update(digest8(normalize_html(raw) if rel.endswith(".html") else raw).encode("ascii"))
+            h.update(digest8(packed).encode("ascii"))
             h.update(b"\n")
         readme = (
             "# 资费监控 · 四站点本地框架包\n\n"
@@ -154,6 +157,8 @@ def main():
             "    python3 -m http.server 8080\n\n"
             "历史详情分片、省分大快照与增量更新包（data/updates/*.json.gz）\n"
             "未打入本包，联网时页面会按站点自身机制自动补齐。\n"
+            "包内 HTML 的版本号位置统一为 __FRAMEWORK_HASH__ 占位符，保证打包幂等；\n"
+            "本地部署时版本守卫不生效，联网部署由 bundle-sync 工作流自动补齐版本号。\n"
             "完整内容索引见 site-bundle.json 的 contents 字段。\n"
         )
         put_deterministic(z, "怎么用.txt", readme.encode("utf-8"))
