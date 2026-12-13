@@ -39,6 +39,9 @@
   var KEY = 'tariffHistPacks.v1';
   var GAP_KEY = 'tariffHistGap.v1';
   var BUSY = false;
+  /* 与 framework-guard 协作：流式落盘期间挂起整页版本刷新，
+     避免 1.8 秒强刷把正在下载的 gzip 流掐断，造成同一包重复下载。 */
+  function setBusy(v) { BUSY = v; try { window.__tariffHistBusy = v; } catch (e) {} }
   var state = { mode: '', missing: 0, applied: 0, failed: 0, complete: false, gap: false };
 
   /* 当前站点相对路径 */
@@ -312,18 +315,18 @@
     if (BUSY || !navigator.onLine || !('serviceWorker' in navigator)) return;
     var canStream = !!(window.DecompressionStream && window.ReadableStream && window.TextDecoder);
     if (!canStream) return;  /* 不支持流式解压 → 页面走普通 history.json */
-    BUSY = true;
+    setBusy(true);
     var localHash = String(document.documentElement.getAttribute('data-fw-hash') || '').toLowerCase();
     Promise.all([
       getJson(HP + 'manifest.json?_fresh=1&_t=' + Date.now()),
       getJson(siteAbs(VDAYS) + '?_fresh=1&_t=' + Date.now())
     ]).then(function (rs) {
       var manifest = rs[0], vdays = rs[1];
-      if (!manifest || !Array.isArray(manifest.days)) { BUSY = false; return; }
+      if (!manifest || !Array.isArray(manifest.days)) { setBusy(false); return; }
       var info = collectMissing(manifest, vdays, localHash);
       state.gap = info.gap;
       state.missing = info.need.length;
-      if (!info.need.length) { BUSY = false; return; }
+      if (!info.need.length) { setBusy(false); return; }
       var led = ledger(), applied = 0, failed = 0, first = false;
       /* 近 30 天小包优先（最新在前），归档包排后，保证最新历史先落盘 */
       info.need.sort(function (a, b) {
@@ -376,7 +379,7 @@
       }
       return next(0).then(function () {
         state.applied = applied; state.failed = failed;
-        if (!applied) { BUSY = false; return; }
+        if (!applied) { setBusy(false); return; }
         /* 严格「完全落盘后」才触发刷新：有失败包时不刷新，避免刷新时
            台账还没写满、下一轮又得重补一遍；下次 run 补齐后再刷新。 */
         var full = (failed === 0 && applied === info.need.length);
@@ -389,9 +392,9 @@
           }));
         } catch (e) {}
         if (full) refreshPage();
-        BUSY = false;
+        setBusy(false);
       });
-    }).catch(function () { BUSY = false; });
+    }).catch(function () { setBusy(false); });
   }
 
   /* framework-guard 判定为「近七天版本缺口」时由它派发，走同一套补包逻辑 */

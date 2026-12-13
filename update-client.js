@@ -99,6 +99,7 @@
      直接按 manifest 记录的文件清单走普通 HTTP 数据加载，再写入同一份 SW 缓存。
      这样不会白屏，也不会把“无法解压”当成更新失败；网络请求仍然只是增量文件。 */
   function normalApply(manifest, localN, bootstrap) {
+    packBusy(true);
     var files = [], seen = Object.create(null);
     var packages = (manifest.packages || []).filter(function (p) {
       return p && p.to && norm(p.to) > localN;
@@ -113,7 +114,7 @@
         seen[path] = 1; files.push(path);
       });
     });
-    if (!files.length) return Promise.resolve(false);
+    if (!files.length) { packBusy(false); return Promise.resolve(false); }
     /* latest.json 负责页面顶部时间和版本判断，必须最先写入。 */
     if (!seen['data/latest.json']) files.unshift('data/latest.json');
     files.sort(function (a, b) {
@@ -170,7 +171,7 @@
         }));
       } catch (e) {}
       return true;
-    });
+    }).then(function () { packBusy(false); }, function () { packBusy(false); });
   }
 
   function run() {
@@ -232,6 +233,7 @@
       var seen = Object.create(null);
       var applied = 0;
       var failed = 0;
+      packBusy(true);
       var firstApplied = false;      /* 首个包成功 → 立即通知页面先展示 */
       var firstFailed = packages.length;  /* 从最新包起第一个失败的位置，用于安全推进版本 */
       function noteFailed(i) {
@@ -306,20 +308,27 @@
                       partial: !full, failed: failed }
           }));
         } catch (e) {}
-      });
-    }).catch(function () {});
+      }).then(function () { packBusy(false); }, function () { packBusy(false); });
+    }).catch(function () { packBusy(false); });
   }
 
 
   /* 更新包完整落盘后：整页刷新一次，刷新前保存现场，刷新后由页面脚本恢复。
      同一站点同一版本只执行一次，避免 SW/多包事件造成反复刷新。 */
   var RELOAD_KEY = 'tariffAutoReload.v1:' + SITE;
+  /* 短窗口去重：更新包客户端与历史小包客户端共用一次整页刷新，
+     4 秒内已有刷新就不再各刷一次（避免打断用户浏览与重复下载）。 */
+  var RELOAD_AT_KEY = 'tariffAutoReloadAt.v1:' + SITE;
+  function packBusy(v) { try { window.__tariffPackBusy = v; } catch (e) {} }
   function reloadOnce(version) {
     version = String(version || '');
     if (!version) return;
     try {
       if (localStorage.getItem(RELOAD_KEY) === version) return;
+      var at = parseInt(sessionStorage.getItem(RELOAD_AT_KEY) || '0', 10) || 0;
+      if (Date.now() - at < 4000) return;
       localStorage.setItem(RELOAD_KEY, version);
+      sessionStorage.setItem(RELOAD_AT_KEY, String(Date.now()));
     } catch (e) {}
     function doReload() {
       try {

@@ -15,6 +15,20 @@
   if (!/^[0-9a-f]{8}$/.test(LOCAL)) return;
 
   var KEY = 'tariffFwSync.v1';
+  /* 与 update-client.js 的短窗口刷新去重共用同一把钥匙 */
+  var RELOAD_AT = 'tariffAutoReloadAt.v1:' + (function () {
+    var p = location.pathname.replace(/\/index\.html$/, '/');
+    if (p.slice(-1) !== '/') p += '/';
+    return p;
+  })();
+  /* 两个客户端在流式下载/落盘期间挂起整页版本刷新：
+     以前 1.8 秒强刷会掐断正在下载的 gzip 流，导致同一个 7MB 包被下两遍、
+     历史小包也要重补，用户还会被连刷两次页面。 */
+  function packsBusy() { return !!(window.__tariffPackBusy || window.__tariffHistBusy); }
+  function waitIdle(cb, deadline) {
+    if (!packsBusy() || Date.now() > deadline) { cb(); return; }
+    setTimeout(function () { waitIdle(cb, deadline); }, 300);
+  }
   /* 主站与子站都指向仓库根的那份 framework.json（子站退一级） */
   var URL = /\/(lt|dx|gd)\//.test(location.pathname) ? '../framework.json' : 'framework.json';
   var VDAYS = /\/(lt|dx|gd)\//.test(location.pathname) ? '../version-days.json' : 'version-days.json';
@@ -49,11 +63,17 @@
       window.dispatchEvent(new CustomEvent('tariff-hist-gap', { detail: { local: LOCAL } }));
     } catch (e) {}
     setTimeout(function () {
-      var u = location.href.split('#')[0]
-        .replace(/([?&])_(t|fresh|sync|r|hpacks)=[^&]*/g, '$1')
-        .replace(/[?&]$/, '').replace(/\?&/g, '?');
-      u += (u.indexOf('?') >= 0 ? '&' : '?') + '_fresh=1&_t=' + Date.now();
-      location.replace(u);
+      waitIdle(function () {
+        try {
+          var at = parseInt(sessionStorage.getItem(RELOAD_AT) || '0', 10) || 0;
+          if (Date.now() - at < 4000) return; /* 已被统一刷新，不重复 */
+        } catch (e) {}
+        var u = location.href.split('#')[0]
+          .replace(/([?&])_(t|fresh|sync|r|hpacks)=[^&]*/g, '$1')
+          .replace(/[?&]$/, '').replace(/\?&/g, '?');
+        u += (u.indexOf('?') >= 0 ? '&' : '?') + '_fresh=1&_t=' + Date.now();
+        location.replace(u);
+      }, Date.now() + 90000);
     }, 1800);
   }
   /* 30 天轮更版本号台账里，本地版本号落在近 7 天中的某一天时，
