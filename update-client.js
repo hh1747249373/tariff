@@ -233,8 +233,10 @@
       function next(i) {
         if (i >= packages.length) return Promise.resolve();
         var p = packages[i];
+        /* 不按累计时间判定失败：慢网下更新包可能要下很久，
+           掐断后会被当成失败并反复重试，缓存版本永远不前进。
+           只有真实网络错误 / HTTP 失败才走 noteFailed 跳过该包。 */
         var opts = { cache: 'no-store' };
-        try { if (window.AbortSignal && AbortSignal.timeout) opts.signal = AbortSignal.timeout(45000); } catch (e) {}
         return fetch(abs(p.file) + '?_t=' + Date.now(), opts).then(function (resp) {
           if (!resp || !resp.ok) { noteFailed(i); return next(i + 1); }
           return readGzip(resp, { id: p.id }).then(function (text) {

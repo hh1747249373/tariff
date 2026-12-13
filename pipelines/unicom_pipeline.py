@@ -1051,22 +1051,30 @@ def exact_scope_update(scope, cur_items, pool, prev_items=None, migrate=False):
     首次迁移只把最近 30 天内上线的缺口计为新增，避免把长期漏采的存量
     一次性刷成新增；之后严格按全集差分为新增/下架。
     """
+    # 新旧两侧必须用同一套业务 ID 规则。此前 cur_map 用 reportNo(id)、
+    # old_map 用 digest_stable(字段指纹)，两套键完全不相交，导致每轮把
+    # 整个目录判成「全部新增 + 全部下架」，历史里反复刷同一个版本。
+    def biz_key(x):
+        if not isinstance(x, dict):
+            return digest_stable(x)
+        return str(x.get("id") or "") or digest_stable(x)
+
     cur_map = {}
     for x in cur_items:
         # 联通已在 build_scope 里按 reportNo 收敛为唯一业务 ID；
         # 这里必须优先用该 ID，不能再退回 title+分类的稳定键，
         # 否则同名不同方案编号的 253 条真实业务会被合并掉。
-        k = str(x.get("id") or "") or digest_stable(x)
+        k = biz_key(x)
         if k and k not in cur_map:
             cur_map[k] = x
     old_items = prev_items if migrate and prev_items is not None else pool_items(pool, scope)
     old_map = {}
     old_titles = set()
     for x in old_items or []:
-        k = digest_stable(x)
+        k = biz_key(x)
         if k and k not in old_map:
             old_map[k] = x
-        old_titles.add(_norm_title(x.get("title") or x.get("name")))
+        old_titles.add(_norm_title(x.get("title") or x.get("name")) if isinstance(x, dict) else "")
     if migrate:
         added = []
         for k, x in cur_map.items():
@@ -1328,6 +1336,17 @@ def main():
             changes[sc] = r
     meta["_catalog_version"] = CATALOG_VERSION
     meta["_catalog_updated"] = now
+    # 幂等护栏：本轮变化与上一轮记录完全一致 = 同一批业务被反复判成
+    # 「新增 + 下架」的重复快照（历史上曾因差分键口径不一致出现）。
+    # 正常业务不可能连续两轮在 32 个省份产生逐条完全相同的变更，
+    # 命中即跳过写历史，避免变化历史被同一个版本刷屏。
+    if changes and history:
+        prev_changes = {k: v for k, v in history[-1].items()
+                       if k not in ("ts", "recovered")}
+        if json.dumps(prev_changes, sort_keys=True, ensure_ascii=False) == \
+           json.dumps(changes, sort_keys=True, ensure_ascii=False):
+            print("  [护栏] 本轮变化与上一条完全相同，判定为重复快照，跳过写入历史")
+            changes = {}
     if changes:
         entry = {"ts": now}
         entry.update(changes)

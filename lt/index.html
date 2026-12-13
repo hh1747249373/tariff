@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="26b4f334" data-theme="light" data-op="unicom">
+<html lang="zh-CN" data-fw-hash="d1c7df1b" data-theme="light" data-op="unicom">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -2123,7 +2123,7 @@ function loadHistory(){
     if(had){ HIST_LOADED = true; }
     var b = document.getElementById("tlBox");
     if(b && !had){
-      b.innerHTML = '<div class="ti-none">变更记录加载失败，<a href="javascript:;" id="histRetry">点击重试</a></div>';
+      b.innerHTML = '<div class="ti-none">正在加载变更记录…（网络较慢时请稍候）<a href="javascript:;" id="histRetry">点击重试</a></div>';
       var a = document.getElementById("histRetry");
       if(a){ a.addEventListener("click", function(){ HIST_P=null; HIST_LOADED=false; HIST_FAILS=0; loadHistory(); }); }
     }
@@ -2144,7 +2144,10 @@ function checkHistoryVersion(){
     .then(function(j){
       if(!j || !j.last_ts){ return; }
       var cur = (D.history && D.history[0] && D.history[0].ts) || "";
-      if(j.last_ts !== cur){
+      /* history.json 的 ts 是 UTC，子站展示层统一转北京时间(+8)。
+         直接拿原始 last_ts 比会永远不等，导致每 5 分钟/每次切回页面
+         都强制重载整份历史大文件，慢网下正是「加载失败」的高频诱因。 */
+      if(j.last_ts !== cur && bjTime(j.last_ts) !== cur){
         HIST_P = null; HIST_LOADED = false;
         loadHistory();
       }

@@ -1,7 +1,8 @@
 /* 数据线路择优与容灾（主站与三个子站共用）
    借鉴 ChinaMNOs 讯览台的 __ROUTES__ 容灾守卫 + fetchTimeout 连续超时升级：
      - 常态：数据请求走 GitHub Pages 同源线路（Service Worker 缓存优先，秒开/离线可用）；
-     - 单次请求失败或 8s 超时：自动按 jsDelivr → raw.githubusercontent 顺序重试；
+     - 普通数据请求失败或 8s 超时：自动按 jsDelivr → raw.githubusercontent 顺序重试；
+     - 变化历史 / 更新包等大文件不设超时，按累计时间判失败会误杀慢网下的加载；
      - 连续 3 次同源失败：10 分钟内优先走已探测最快的备用线路（择优选线），之后自动回主线；
      - 启动时并发探测三条线路的 version.json，记录延迟，供「择优选线」与排障使用。
    HTML 导航线路仍由各页内联的跳线守卫管理：jsDelivr/raw 会把 .html 以
@@ -19,14 +20,17 @@
     raw: { base: 'https://raw.githubusercontent.com/rdtscx/tariff/main/', name: 'raw.githubusercontent' }
   };
   var TIMEOUT = 8000;
-  /* 大文件超时：主站 history.json 解压后 13MB+（gzip 传输约 1.8MB），
-     慢网/移动端下 8s 常常连 body 都读不完；一旦超时就切 jsDelivr/raw，
-     备用线路返回未压缩的 13MB，8s 更不可能完成，最终「三线全不可用」
-     让 loadHistory 抛错并清空整个时间线。按文件量级放宽，不再误杀。 */
+  /* 变化历史类大文件「不按累计时间判定失败」：
+     之前的 60/45/30s 超时一到就掐断请求并切备用线路，备用线路返回未压缩
+     的十几 MB，同样超时后报「数据线路全部不可用」→ loadHistory 抛错 →
+     时间线显示加载失败。慢网/移动端下宁可让页面长时间加载，也不误判失败；
+     只有真实网络错误或 5xx 才触发换线。其余小文件保留 8s 以便快速换线。 */
   function timeoutOf(rel) {
-    if (/\/history\.json$/.test(rel)) return 60000;
-    if (/\/history_recent\.json$/.test(rel)) return 45000;
-    if (/\/qindex\.json$/.test(rel)) return 30000;
+    if (/\/history\.json$/.test(rel)) return 0;
+    if (/\/history_recent\.json$/.test(rel)) return 0;
+    if (/\/qindex\.json$/.test(rel)) return 0;
+    /* 增量更新包同理：包内含历史摘要，按时间掐断会让缓存永远不前进 */
+    if (/\.json\.gz$/.test(rel)) return 0;
     return TIMEOUT;
   }
   var state = {
@@ -60,6 +64,8 @@
 
   function timed(url, init, ms) {
     var opt = Object.assign({}, init || {});
+    /* ms <= 0 表示不限时：不设超时 signal，请求可以一直等到自然完成 */
+    if (!ms || ms <= 0) return nativeFetch(url, init || opt);
     /* 调用方自带的 signal 优先，不覆盖（避免掐断页面自己的取消逻辑） */
     if (opt.signal) return nativeFetch(url, opt);
     if (window.AbortSignal && AbortSignal.timeout) {
