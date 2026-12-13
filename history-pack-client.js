@@ -135,42 +135,87 @@
     return REPO_ROOT + (m ? m[1] + '/' : '');
   }
 
-  /* ── 页面历史数据入口：从已落盘小包合并出原始 history 数组 ── */
+  /* ── 页面历史数据入口：从已落盘小包合并出原始 history 数组 ──
+     直接查本地框架 CacheStorage，绝不发 fetch：否则首次打开时部分小包
+     还没落盘，data/hpacks/day-*.json 在服务器上并不存在，会产生一串 404，
+     还会让慢网下的历史页迟迟出不来。 */
   function readCachedPack(item) {
-    return fetch(packCacheUrl(item), { cache: 'default' }).then(function (r) {
-      return r && r.ok ? r.json() : null;
+    var url = packCacheUrl(item);
+    function fromHttp() {
+      return fetch(url, { cache: 'default' }).then(function (r) {
+        return r && r.ok ? r.json() : null;
+      }).catch(function () { return null; });
+    }
+    if (!('caches' in window) || !caches.keys) return fromHttp();
+    return caches.keys().then(function (ks) {
+      return Promise.all(ks.filter(function (k) { return /^tariff-site-v/.test(k); })
+        .map(function (k) {
+          return caches.open(k).then(function (c) { return c.match(url); }).catch(function () { return null; });
+        }));
+    }).then(function (rs) {
+      var hit = null;
+      for (var i = 0; i < rs.length; i++) { if (rs[i] && rs[i].ok) { hit = rs[i]; break; } }
+      return hit ? hit.json().catch(function () { return null; }) : null;
     }).catch(function () { return null; });
+  }
+  function mergePacks(list) {
+    return Promise.all(list.map(readCachedPack)).then(function (packs) {
+      var seen = Object.create(null), entries = [];
+      packs.forEach(function (p) {
+        if (!p || !Array.isArray(p.entries)) return;
+        p.entries.forEach(function (e) {
+          if (!e || !e.ts || seen[e.ts]) return;
+          seen[e.ts] = 1;
+          entries.push(e);
+        });
+      });
+      entries.sort(function (a, b) {
+        var x = String(a.ts || ''), y = String(b.ts || '');
+        return x < y ? -1 : (x > y ? 1 : 0);
+      });
+      return entries;
+    });
+  }
+  /* 首次打开时小包还在流式落盘中：等第一个包落盘后即可先展示部分历史，
+     完全落盘后由 refreshPage 刷新展示全部；不回落拉 13MB 明文。 */
+  function waitFirstPack() {
+    if (state.applied > 0 || state.complete) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        window.removeEventListener('tariff-hist-pack-first', finish);
+        resolve();
+      }
+      var timer = setTimeout(finish, 30000);
+      window.addEventListener('tariff-hist-pack-first', finish);
+    });
   }
   function load() {
     return getJson(HP + 'manifest.json?_fresh=1&_t=' + Date.now()).then(function (m) {
       if (!m || !Array.isArray(m.days)) return fallback();
       var list = (m.days || []).concat(m.archive || []);
       if (!list.length) return fallback();
-      return Promise.all(list.map(readCachedPack)).then(function (packs) {
-        var seen = Object.create(null), entries = [];
-        packs.forEach(function (p) {
-          if (!p || !Array.isArray(p.entries)) return;
-          p.entries.forEach(function (e) {
-            if (!e || !e.ts || seen[e.ts]) return;
-            seen[e.ts] = 1;
-            entries.push(e);
-          });
+      return mergePacks(list).then(function (entries) {
+        if (entries.length) { state.mode = 'packs'; return entries; }
+        return waitFirstPack().then(function () { return mergePacks(list); }).then(function (e) {
+          state.mode = e.length ? 'packs' : 'pending';
+          return e;
         });
-        if (!entries.length) return fallback();
-        entries.sort(function (a, b) {
-          var x = String(a.ts || ''), y = String(b.ts || '');
-          return x < y ? -1 : (x > y ? 1 : 0);
-        });
-        state.mode = 'packs';
-        return entries;
       });
     }).catch(function () { return fallback(); });
   }
+  /* 仅用于不支持 CacheStorage 的老浏览器：回落普通大文件，保证不白屏 */
   function fallback() {
-    state.mode = 'fallback';
-    return fetch(SITE + 'data/history.json', { cache: 'default' }).then(function (r) {
-      return r && r.ok ? r.json() : [];
-    }).catch(function () { return []; });
+    if (!('caches' in window) || !caches.keys) {
+      state.mode = 'fallback';
+      return fetch(SITE + 'data/history.json', { cache: 'default' }).then(function (r) {
+        return r && r.ok ? r.json() : [];
+      }).catch(function () { return []; });
+    }
+    state.mode = 'pending';
+    return Promise.resolve([]);
   }
   window.__tariffHistory = { load: load, state: state };
 
@@ -305,16 +350,18 @@
       return next(0).then(function () {
         state.applied = applied; state.failed = failed;
         if (!applied) { BUSY = false; return; }
-        state.complete = (failed === 0);
+        /* 严格「完全落盘后」才触发刷新：有失败包时不刷新，避免刷新时
+           台账还没写满、下一轮又得重补一遍；下次 run 补齐后再刷新。 */
+        var full = (failed === 0 && applied === info.need.length);
+        state.complete = full;
         state.reloadVersion = String(manifest.version || '') + ':' + applied + ':' + (info.gap ? 'gap' : 'full');
         try {
-          window.dispatchEvent(new CustomEvent('tariff-hist-pack-complete', {
+          window.dispatchEvent(new CustomEvent(full ? 'tariff-hist-pack-complete' : 'tariff-hist-pack-partial', {
             detail: { version: state.reloadVersion, count: applied,
                       total: info.need.length, failed: failed, gap: info.gap, idx: info.idx }
           }));
         } catch (e) {}
-        /* 完全落盘后触发刷新页面，刷新前已让 SW 重新缓存导航页以更新版本号展示 */
-        refreshPage();
+        if (full) refreshPage();
         BUSY = false;
       });
     }).catch(function () { BUSY = false; });

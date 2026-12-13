@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "57807362",
-  "size": 1504509,
+  "hash": "9939ea21",
+  "size": 1505228,
   "files": 46,
-  "generated_at": "2026-12-13 16:19:55",
+  "generated_at": "2026-12-13 16:28:27",
   "sites": {
     "mobile": {
       "updated": "2026-12-13 15:27:19",
@@ -38040,8 +38040,8 @@
     },
     {
       "path": "history-pack-client.js",
-      "size": 14635,
-      "hash": "7ef237e9"
+      "size": 16874,
+      "hash": "64255d66"
     },
     {
       "path": "index.html",
