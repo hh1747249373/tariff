@@ -35,6 +35,12 @@ on:
                 "Telecom Fetch & Build", "GB Fetch & Build"]
     types: [completed]
     branches: [main]
+  # 兜底：workflow_run 在 GITHUB_TOKEN 派发的运行上会被 GitHub 抑制，
+  # push(paths) 同样不会由 GITHUB_TOKEN 的推送触发；四个 build 与 Fetch Status
+  # 结束时都会显式 dispatch 本工作流，这里再加一层定时兜底，避免派发丢失后
+  # 当天小包/版本号台账/框架哈希长期停更（主站变化历史永远加载不出新记录）。
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:

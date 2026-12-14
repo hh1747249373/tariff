@@ -92,18 +92,35 @@ jobs:
           echo "::error::连续 5 次 push 均失败"
           exit 1
 
-      - name: 触发抓取状态汇总
+      - name: 触发抓取状态汇总与变化历史小包同步
         # workflow_run 会被 GitHub 抑制（心跳用 GITHUB_TOKEN 派发的运行不产生该事件），
-        # 因此显式再调一次 fetch-status，保证「抓取状态」随每轮抓取更新。
+        # 且 GITHUB_TOKEN 的 push 也不触发 push(paths) 型工作流；两者叠加会让
+        # history-pack-sync 停摆 → 当天小包/台账/框架哈希不更新 → 主站变化历史
+        # 停留在前一轮，刷新、强刷、浏览器重进都不生效。这里显式派发两条链路。
         if: always()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsS -X POST \
+          dispatch() {
+            curl -fsS --max-time 30 -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/$1/dispatches" \
+              -d '{"ref":"main"}' >/dev/null
+          }
+          dispatch fetch-status.yml
+          echo "已触发 Fetch Status"
+          # 已有运行/排队则跳过，避免 framework-bundle 并发组堆积（定时任务兜底）
+          pending=$(curl -fsSL --max-time 30 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            -H "Content-Type: application/json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/fetch-status.yml/dispatches" \
-            -d '{"ref":"main"}'
-          echo "已触发 Fetch Status"
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/history-pack-sync.yml/runs?per_page=5" \
+            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 0)
+          if [ "${pending:-0}" = "0" ]; then
+            dispatch history-pack-sync.yml
+            echo "已触发 History Day Packs & Version Days"
+          else
+            echo "小包同步已有 ${pending} 个运行，跳过本次派发（由并发组与定时兜底覆盖）"
+          fi

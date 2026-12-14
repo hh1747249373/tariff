@@ -189,6 +189,41 @@ jobs:
             fi
           done
 
+      - name: 变化历史小包产物落后自愈
+        # 最终一致性闸门：比较四站 history.json 条数与各自 hpacks/manifest.json
+        # 的小包条目总数。GITHUB_TOKEN 会抑制 push(paths) 与 workflow_run，
+        # 若 build / Fetch Status 的显式 dispatch 也丢失，本步骤每 15 分钟兜底
+        # 重新派发小包同步，避免主站变化历史永远停在旧版本。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          STALE=0
+          for d in "" "lt/" "dx/" "gd/"; do
+            H=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${d}data/history.json?ref=main" --jq '.content' 2>/dev/null \
+                 | base64 -d 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
+            C=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${d}data/hpacks/manifest.json?ref=main" --jq '.content' 2>/dev/null \
+                 | base64 -d 2>/dev/null | jq '.count' 2>/dev/null || echo 0)
+            echo "[${d:-main}] history=${H:-0} packs=${C:-0}"
+            if [ "${H:-0}" -gt "${C:-0}" ]; then
+              echo "  小包落后于历史索引，标记需同步"
+              STALE=1
+            fi
+          done
+          if [ "$STALE" = "1" ]; then
+            PENDING=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/history-pack-sync.yml/runs?per_page=5" 2>/dev/null \
+              | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 0)
+            if [ "${PENDING:-0}" = "0" ]; then
+              echo "派发 History Day Packs & Version Days 补齐产物"
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-pack-sync.yml/dispatches" -f ref=main \
+                || echo "::warning::小包同步派发失败"
+            else
+              echo "已有 ${PENDING} 个小包同步运行，等待其完成"
+            fi
+          else
+            echo "四站变化历史小包与 history.json 一致"
+          fi
+
       - name: Pages 版本文件自愈
         # 数据已更新但 Pages 部署失败时，version.json 会 404 或不是合法 JSON。
         # 这里只重建 Pages，不改数据、不触发抓取。
