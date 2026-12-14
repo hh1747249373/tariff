@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "875ecd51",
-  "size": 1515676,
+  "hash": "61b99d1c",
+  "size": 1515944,
   "files": 46,
-  "generated_at": "2026-12-14 05:08:34",
+  "generated_at": "2026-12-14 05:26:41",
   "sites": {
     "mobile": {
       "updated": "2026-12-14 04:23:03",
@@ -37590,8 +37590,8 @@
     },
     {
       "path": "framework-guard.js",
-      "size": 5998,
-      "hash": "38e2fbc8"
+      "size": 6063,
+      "hash": "d9196daa"
     },
     {
       "path": "gd/data/_miss.json",
@@ -38915,8 +38915,8 @@
     },
     {
       "path": "update-client.js",
-      "size": 17167,
-      "hash": "df638388"
+      "size": 17983,
+      "hash": "e5c340f1"
     },
     {
       "path": "version.json",

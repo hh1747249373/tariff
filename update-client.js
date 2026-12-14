@@ -320,6 +320,14 @@
      4 秒内已有刷新就不再各刷一次（避免打断用户浏览与重复下载）。 */
   var RELOAD_AT_KEY = 'tariffAutoReloadAt.v1:' + SITE;
   function packBusy(v) { try { window.__tariffPackBusy = v; } catch (e) {} }
+  /* 与 framework-guard 一致：流式落盘期间挂起整页刷新。
+     否则「历史小包完全落盘」触发的刷新会掐断正在下载的更新包 gzip 流，
+     造成同一个包重复下载、页面被连刷两次。 */
+  function packsBusy() { return !!(window.__tariffPackBusy || window.__tariffHistBusy); }
+  function waitIdle(cb, deadline) {
+    if (!packsBusy() || Date.now() > deadline) { cb(); return; }
+    setTimeout(function () { waitIdle(cb, deadline); }, 300);
+  }
   function reloadOnce(version) {
     version = String(version || '');
     if (!version) return;
@@ -328,9 +336,14 @@
       var at = parseInt(sessionStorage.getItem(RELOAD_AT_KEY) || '0', 10) || 0;
       if (Date.now() - at < 4000) return;
       localStorage.setItem(RELOAD_KEY, version);
-      sessionStorage.setItem(RELOAD_AT_KEY, String(Date.now()));
     } catch (e) {}
     function doReload() {
+      /* 执行时才写去重标记：两条链路等空闲期间先到者刷新，后者 4 秒内跳过 */
+      try {
+        var at = parseInt(sessionStorage.getItem(RELOAD_AT_KEY) || '0', 10) || 0;
+        if (Date.now() - at < 4000) return;
+        sessionStorage.setItem(RELOAD_AT_KEY, String(Date.now()));
+      } catch (e) {}
       try {
         if (window.__saveUiState) window.__saveUiState();
       } catch (e) {}
@@ -348,7 +361,7 @@
       document.addEventListener('visibilitychange', onVis);
       return;
     }
-    setTimeout(doReload, 600);
+    setTimeout(function () { waitIdle(doReload, Date.now() + 90000); }, 600);
   }
   window.__tariffReloadOnce = reloadOnce;
   window.addEventListener('tariff-pack-complete', function (ev) {

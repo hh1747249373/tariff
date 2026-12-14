@@ -67,6 +67,7 @@
         try {
           var at = parseInt(sessionStorage.getItem(RELOAD_AT) || '0', 10) || 0;
           if (Date.now() - at < 4000) return; /* 已被统一刷新，不重复 */
+          sessionStorage.setItem(RELOAD_AT, String(Date.now()));
         } catch (e) {}
         var u = location.href.split('#')[0]
           .replace(/([?&])_(t|fresh|sync|r|hpacks)=[^&]*/g, '$1')
