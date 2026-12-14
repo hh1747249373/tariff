@@ -249,6 +249,20 @@ function cacheFirstNav(request, url) {
 function cacheFirstImmutable(request) {
   return caches.open(CACHE).then(function (cache) {
     return cache.match(request, { ignoreSearch: true }).then(function (cached) {
+      /* 历史详情分片：抓取早期可能先落一个空 {} 占位，随后才补齐内容。
+         空分片若被当不可变缓存永久命中，用户永远看不到该条变更详情，
+         且上层会误判「无此分片」去请求偏移后的文件名导致 404。 */
+      var isHist = false;
+      try { isHist = /\/data\/hist\/[^/]+\.json$/.test(new URL(request.url).pathname); } catch (e) {}
+      if (cached && isHist) {
+        return cached.clone().text().then(function (t) {
+          if (t && t.trim().length > 2) return cached;
+          return fetch(request, { cache: 'no-cache' }).then(function (response) {
+            if (response && response.ok) putResponse(cache, request, response);
+            return response && response.ok ? response : cached;
+          }).catch(function () { return cached; });
+        }).catch(function () { return cached; });
+      }
       if (cached) return cached;
       return fetch(request, { cache: 'no-cache' }).then(function (response) {
         if (response && response.ok) putResponse(cache, request, response);

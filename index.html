@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="6e0d117d" data-theme="light" data-op="mobile">
+<html lang="zh-CN" data-fw-hash="162b9f1c" data-theme="light" data-op="mobile">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -1467,7 +1467,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
             <li><b>更新方式：</b>自动定时抓取比对，有变化即刷新本页</li>
             <li><b>数据口径：</b>以官网「适用地区」「适用范围」字段为准</li>
             <li><b>免责声明：</b>办理业务请以营业厅 / 官方客服信息为准</li>
-            <li><b>版本号：</b><span id="fwHash">6e0d117d</span></li>
+            <li><b>版本号：</b><span id="fwHash">162b9f1c</span></li>
           </ul>
         </div>
       </div>
@@ -4640,9 +4640,10 @@ function cuDetBlock(op, ts, prov, cb){
   var key = op + "|" + ts;
   if(CU.det[key]){ cb(CU.det[key][prov] || null); return; }
   if(!CU.detP[key]){
-    /* 主站 ts 是北京时间、子站 ts 是 UTC，这里不做假设：原值和 +8h 各试一次，取有数据的那份 */
+    /* 主站 ts 是北京时间（分片名与 ts 严格一致），追加 +8h 必然是错误文件名 → 404；
+       子站 ts 是 UTC，保留「原值 + 北京时间」两次尝试取有数据的那份。 */
     var cands = [String(ts || "")], alt = bjTime(ts);
-    if(alt && alt !== cands[0]){ cands.push(alt); }
+    if(op !== "mobile" && alt && alt !== cands[0]){ cands.push(alt); }
     var load = function(i){
       if(i >= cands.length){ return Promise.resolve({}); }
       var u = cfg.base + "hist/" + cands[i].replace(/[^0-9A-Za-z]/g, "-") + ".json";
