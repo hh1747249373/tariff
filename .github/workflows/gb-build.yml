@@ -26,7 +26,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 与全量抓取节拍对齐：避免站点响应慢时 60 分钟上限把整轮掐成 cancelled
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -28,7 +28,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 全量抓取（全国 + 31 省）在电信站点响应慢、逐板块重试时实测会跑满 60 分钟
+    # 被 GitHub 强制 cancelled，导致「四站各自全量抓取」永远缺一站且被反复重派。
+    # 与移动主站对齐到 180 分钟，保证全量管线有足够时间完整落盘。
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
