@@ -3,13 +3,15 @@
   {
    "key": "mobile",
    "name": "中国移动",
-   "fetch": "2026-12-14 05:35:44",
+   "fetch": "2026-12-14 06:34:42",
    "changed": true,
    "add": 0,
-   "del": 0,
+   "del": 1,
    "mod": 0,
-   "rst": 2,
-   "samples": []
+   "rst": 3,
+   "samples": [
+    "新疆：智家A类-可燃气体传感告警包"
+   ]
   },
   {
    "key": "unicom",
@@ -27,8 +29,8 @@
   {
    "key": "telecom",
    "name": "中国电信",
-   "fetch": "2026-12-14 04:15:29",
-   "changed": true,
+   "fetch": "2026-12-14 06:25:55",
+   "changed": false,
    "add": 19,
    "del": 0,
    "mod": 0,
@@ -41,14 +43,14 @@
   {
    "key": "gb",
    "name": "中国广电",
-   "fetch": "2026-12-14 04:08:48",
+   "fetch": "2026-12-14 06:21:01",
    "changed": true,
    "add": 0,
    "del": 0,
-   "mod": 1,
+   "mod": 4,
    "rst": 0,
    "samples": [
-    "山东：存量用户回馈50GB流量包（12个月）"
+    "吉林：存量用户回馈50GB流量包（单次）"
    ]
   }
  ]
