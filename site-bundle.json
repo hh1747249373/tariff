@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "a09610dd",
-  "size": 1532178,
+  "hash": "8b49304d",
+  "size": 1532366,
   "files": 49,
-  "generated_at": "2026-12-16 17:38:14",
+  "generated_at": "2026-12-16 17:43:05",
   "sites": {
     "mobile": {
       "updated": "2026-12-16 16:34:31",
@@ -39345,8 +39345,8 @@
     },
     {
       "path": "partial-stream.js",
-      "size": 11125,
-      "hash": "12cb9d2e"
+      "size": 11595,
+      "hash": "7d6bcfd2"
     },
     {
       "path": "prefetch.js",
