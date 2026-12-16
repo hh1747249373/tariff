@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "934c0cbd",
-  "size": 1528950,
+  "hash": "a0ba942c",
+  "size": 1532608,
   "files": 49,
-  "generated_at": "2026-12-16 15:41:10",
+  "generated_at": "2026-12-16 16:07:41",
   "sites": {
     "mobile": {
       "updated": "2026-12-16 14:46:14",
@@ -37885,8 +37885,8 @@
     },
     {
       "path": "framework-guard.js",
-      "size": 6063,
-      "hash": "d9196daa"
+      "size": 5623,
+      "hash": "0c748465"
     },
     {
       "path": "gd/data/_miss.json",
@@ -38620,8 +38620,8 @@
     },
     {
       "path": "history-pack-client.js",
-      "size": 20625,
-      "hash": "1b825124"
+      "size": 25561,
+      "hash": "570f08fe"
     },
     {
       "path": "html-setters-polyfill.js",
@@ -39335,8 +39335,8 @@
     },
     {
       "path": "partial-stream.js",
-      "size": 9088,
-      "hash": "48530430"
+      "size": 11125,
+      "hash": "12cb9d2e"
     },
     {
       "path": "prefetch.js",
@@ -39345,8 +39345,8 @@
     },
     {
       "path": "sw.js",
-      "size": 17008,
-      "hash": "fb480bcc"
+      "size": 17350,
+      "hash": "de1fc1a5"
     },
     {
       "path": "template-for-polyfill.js",
@@ -39355,8 +39355,8 @@
     },
     {
       "path": "update-client.js",
-      "size": 18556,
-      "hash": "bb198068"
+      "size": 21474,
+      "hash": "97383e19"
     },
     {
       "path": "version.json",
