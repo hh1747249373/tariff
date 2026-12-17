@@ -3,8 +3,8 @@
   {
    "key": "mobile",
    "name": "中国移动",
-   "fetch": "2026-12-17 04:20:45",
-   "changed": true,
+   "fetch": "2026-12-17 06:29:58",
+   "changed": false,
    "add": 7,
    "del": 0,
    "mod": 0,
@@ -32,21 +32,21 @@
   {
    "key": "telecom",
    "name": "中国电信",
-   "fetch": "2026-12-17 04:11:11",
+   "fetch": "2026-12-17 06:23:14",
    "changed": true,
-   "add": 2,
+   "add": 1,
    "del": 0,
    "mod": 0,
    "rst": 0,
    "samples": [
-    "全国：直连卫星年包-300元"
+    "湖北：全家福套餐139A"
    ]
   },
   {
    "key": "gb",
    "name": "中国广电",
-   "fetch": "2026-12-17 04:07:36",
-   "changed": true,
+   "fetch": "2026-12-17 06:14:51",
+   "changed": false,
    "add": 8,
    "del": 2,
    "mod": 6,
