@@ -32,21 +32,21 @@
   {
    "key": "telecom",
    "name": "中国电信",
-   "fetch": "2026-12-17 06:23:14",
+   "fetch": "2026-12-17 04:11:11",
    "changed": true,
-   "add": 1,
+   "add": 2,
    "del": 0,
    "mod": 0,
    "rst": 0,
    "samples": [
-    "湖北：全家福套餐139A"
+    "全国：直连卫星年包-300元"
    ]
   },
   {
    "key": "gb",
    "name": "中国广电",
-   "fetch": "2026-12-17 06:14:51",
-   "changed": false,
+   "fetch": "2026-12-17 04:07:36",
+   "changed": true,
    "add": 8,
    "del": 2,
    "mod": 6,
