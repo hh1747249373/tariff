@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "db6ef9b4",
-  "size": 483132,
+  "hash": "e74ee54d",
+  "size": 483168,
   "files": 49,
-  "generated_at": "2026-12-18 14:17:09",
+  "generated_at": "2026-12-18 15:04:11",
   "sites": {
     "mobile": {
       "updated": "2026-12-18 08:19:49",
@@ -45,8 +45,8 @@
     },
     {
       "path": "data/announce.json",
-      "size": 94320,
-      "hash": "2285ee3c"
+      "size": 94337,
+      "hash": "af670f38"
     },
     {
       "path": "data/announce/anhui.json",
@@ -80,8 +80,8 @@
     },
     {
       "path": "data/announce/guangxi.json",
-      "size": 516696,
-      "hash": "d018dbb6"
+      "size": 519369,
+      "hash": "aac282d9"
     },
     {
       "path": "data/announce/guizhou.json",
