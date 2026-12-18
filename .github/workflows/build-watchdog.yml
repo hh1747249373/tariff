@@ -56,10 +56,15 @@ jobs:
         run: |
           set -uo pipefail
           CUTOFF=$(date -u -d '2 hours ago' +%s)
+          # 移动抓取步骤 70 分钟闸门 + 构建/提交余量；超过 85 分钟仍在跑的
+          # 必然是僵尸（或并发组排队），取消让出 tariff-build 组给下一轮。
+          MOBILE_CUTOFF=$(date -u -d '85 minutes ago' +%s)
           echo "截止时间: $(date -u -d @$CUTOFF +%FT%TZ) 之前启动的运行将被取消"
           for wf in mobile-build.yml dingtalk-summary.yml unicom-build.yml telecom-build.yml gb-build.yml mobile-heartbeat.yml ops-heartbeat.yml; do
+            CUT=$CUTOFF
+            [ "$wf" = "mobile-build.yml" ] && CUT=$MOBILE_CUTOFF
             gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?per_page=20" 2>/dev/null \
-              | jq -r --argjson cutoff "$CUTOFF" \
+              | jq -r --argjson cutoff "$CUT" \
                 '.workflow_runs[]
                  | select(.status == "in_progress" or .status == "queued" or .status == "waiting")
                  | select((.created_at | sub("\\.\\d+Z$"; "Z") | fromdateiso8601) < $cutoff)
@@ -93,7 +98,9 @@ jobs:
             [ -n "$TS" ] && AGE=$(( $(date -u +%s) - TS ))
           fi
           echo "线上数据 updated=${UPDATED:-<不可读>}，距今 $((AGE/60)) 分钟"
-          if [ "$AGE" -lt 7800 ]; then
+          # 90 分钟阈值：主站每 2 小时一拍，超过 90 分钟没新数据即视为停更。
+          # 原 130 分钟阈值 + 70 分钟抓取闸门，会让一次失败就拖成近 4 小时空窗。
+          if [ "$AGE" -lt 5400 ]; then
             echo "数据新鲜，无需补抓"
             exit 0
           fi

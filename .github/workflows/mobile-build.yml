@@ -34,7 +34,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     # 必须小于 2 小时的 schedule 间隔；围栏复查也在这段时间内完成
-    timeout-minutes: 180
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,8 +43,13 @@ jobs:
       - run: pip install pycryptodome
 
       - name: 抓取移动资费快照（31省+全网）
+        id: scrape
+        # 抓取异常（源站抖动 / 70 分钟闸门 / 脚本抛错）不再让整轮直接失败：
+        # snapshot.check_section 是逐板块落盘的，只要本轮有新快照就照常构建提交。
+        # 旧行为 if: success() 会跳过提交 → 连续 5 轮失败 → 线上数据九小时不更新。
+        continue-on-error: true
         # 单步硬超时：按省动态分类后，单省 9~17 个分类，31 省全量
-        # 正常约 25~45 分钟；内部 50 分钟硬截止，单步 70 分钟兜底，
+        # 正常约 25~45 分钟；内部 45 分钟硬截止，单步 70 分钟兜底，
         # 避免网络抖动时整轮无限期占住并发组。
         timeout-minutes: 70
         env:
@@ -53,8 +58,9 @@ jobs:
           FETCH_WORKERS: "5"
           # 31 省 + 全网按板块并行；每省内部仍有 5 个分类并发。
           PROVINCE_WORKERS: "3"
-          # 抓取硬截止：超过 50 分钟立即收口，保留已抓到的数据，避免整轮卡死。
-          FETCH_DEADLINE_SECONDS: "3000"
+          # 抓取硬截止：超过 45 分钟立即收口，保留已抓到的数据，避免整轮卡死。
+          FETCH_DEADLINE_SECONDS: "2700"
+          FETCH_HTTP_TIMEOUT: "30"
           SECTION_INTERVAL: "1.0"
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
           DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
@@ -64,6 +70,7 @@ jobs:
           SELF_NOTIFY: "0"
         run: |
           set -e
+          date -u +%s > /tmp/scrape_start
           cd pipelines/mobile
           # ── 抓取模式 ──
           # focus: 只抓 全网 + 重点两省（TRACK_PROVINCES 注入，config.py 会校验省份名）
@@ -95,7 +102,8 @@ jobs:
           # 也减少下轮定时前线上数据陈旧的概率。
           run_scrape() {
             set +e
-            python3 -u main.py --once 2>&1 | tail -300
+            # -u 实时输出；tee 保留完整日志，超时后由下一步打印末尾便于诊断
+            python3 -u main.py --once 2>&1 | tee /tmp/scrape.log | tail -300
             EC=${PIPESTATUS[0]}
             set -e
             return "$EC"
@@ -110,7 +118,34 @@ jobs:
           if [ "$EC" -ne 0 ]; then echo "::error::移动抓取连续失败"; exit "$EC"; fi
           ls -la snapshots/ | head -5
 
+      - name: 抓取产物门禁（本轮是否有新快照）
+        id: gate
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ -f /tmp/scrape.log ]; then
+            echo "=== 抓取日志末尾（诊断用）==="
+            tail -60 /tmp/scrape.log || true
+          fi
+          START=$(cat /tmp/scrape_start 2>/dev/null || echo 0)
+          NEW=0
+          TOTAL=0
+          for f in pipelines/mobile/snapshots/*.json; do
+            [ -f "$f" ] || continue
+            TOTAL=$((TOTAL + 1))
+            MT=$(stat -c %Y "$f" 2>/dev/null || echo 0)
+            [ "${MT:-0}" -ge "${START:-0}" ] && NEW=$((NEW + 1))
+          done
+          echo "本轮新写快照 $NEW / 总快照 $TOTAL（起始 $(date -u -d @${START:-0} +%FT%TZ 2>/dev/null || echo '?')）"
+          if [ "$NEW" -ge 8 ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::本轮新快照不足 8 个，跳过构建与提交，避免半成品覆盖线上数据"
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 抓取 31 省公告（随业务抓取同步一次）
+        if: success() && steps.gate.outputs.ok == '1'
         run: |
           cd "$GITHUB_WORKSPACE"
           # announce_fetch.py 的 root 解析为 pipelines/，必须显式写仓库根 data/
@@ -120,6 +155,7 @@ jobs:
             || echo "::warning::公告文件读取失败"
 
       - name: 构建站点数据
+        if: success() && steps.gate.outputs.ok == '1'
         run: |
           set -e
           # ★ 管道退出码：否则 build_site.py 失败会被 tail 的退出码覆盖，
@@ -157,6 +193,7 @@ jobs:
           fi
 
       - name: 同步产物到仓库
+        if: success() && steps.gate.outputs.ok == '1'
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
@@ -215,7 +252,10 @@ jobs:
         # ★ 必须 success() 而非 always()：抓取/构建任一步失败时，工作区的
         #   data/ 可能是半成品（部分新部分旧），此时备份→恢复→提交会把
         #   损坏数据推上线。失败轮次不碰仓库，下一轮会重新抓。
-        if: success()
+        # ★ 且必须本轮抓到新快照（gate=1）：抓取步骤 continue-on-error 后
+        #   即使被 70 分钟闸门强杀，只要有逐板块落盘的快照就照常提交，
+        #   彻底消除「连续多轮失败 → 线上数据数小时不更新」。
+        if: success() && steps.gate.outputs.ok == '1'
         run: |
           set -e
           python3 scripts/build_update_pack.py --site mobile --dir data \
