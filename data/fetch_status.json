@@ -3,8 +3,8 @@
   {
    "key": "mobile",
    "name": "中国移动",
-   "fetch": "2026-12-19 14:23:50",
-   "changed": true,
+   "fetch": "2026-12-19 16:31:18",
+   "changed": false,
    "add": 58,
    "del": 0,
    "mod": 0,
@@ -31,21 +31,20 @@
   {
    "key": "telecom",
    "name": "中国电信",
-   "fetch": "2026-12-19 14:17:21",
-   "changed": false,
-   "add": 8,
+   "fetch": "2026-12-19 16:30:25",
+   "changed": true,
+   "add": 0,
    "del": 2,
    "mod": 0,
    "rst": 0,
    "samples": [
-    "甘肃：翼家健康15元加装包",
-    "甘肃：50元全光宽带升级包-36个月"
+    "浙江：爱心语音包"
    ]
   },
   {
    "key": "gb",
    "name": "中国广电",
-   "fetch": "2026-12-19 13:58:10",
+   "fetch": "2026-12-19 16:16:16",
    "changed": false,
    "add": 0,
    "del": 0,
