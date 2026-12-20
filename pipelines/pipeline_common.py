@@ -694,3 +694,33 @@ def split_history(data_dir: str, shift_hours: int = 8, fill_dates: bool = True) 
         compact_hist_dir(hist_dir)
     except Exception as e:
         print("  [history 拆分] 紧凑编码跳过：%s" % e)
+
+
+# ── 字段变更「一次性触发」去重（子站统一入口）─────────────────────────
+def apply_field_change_dedup(changes, history, out_dir, now, shift_hours=8):
+    """上游一次字段调整只触发一次「字段修改」。
+
+    子站原护栏只比较「与上一条完全相同」，一旦同轮夹着其它板块的真实变化，
+    或源站 A↔B 回弹，同一处字段改动就会被反复记成橘色字段修改。
+    这里与主站共用 field_change_dedup 的逐字段无向指纹台账：从已发布历史
+    摘要 + <out_dir>/hist/<ts>.json 分片重建窗口内指纹，把全部指纹都已登记
+    过的条目从本轮 changes 里剔除；含新指纹的条目照常触发一次。
+    """
+    try:
+        from field_change_dedup import load_ledger, filter_record
+        from site_compact import unpack_shard
+    except Exception as e:
+        print("  [字段变更去重] 模块不可用，跳过：%s" % e)
+        return changes
+    if not changes:
+        return changes
+    hist_dir = os.path.join(out_dir, "hist")
+    ledger, scanned = load_ledger(
+        history, hist_dir, lambda ts: _hist_ts_file(ts, shift_hours),
+        now, unpack=unpack_shard)
+    out, sup, kept = filter_record(dict({"ts": now}, **changes), ledger)
+    if sup:
+        print("  [字段变更去重] 窗口内已登记字段指纹 %d 条 / 参考历史 %d 轮；"
+              "抑制重复触发 %d 条，保留新改动 %d 条"
+              % (len(ledger), scanned, sup, kept))
+    return {k: v for k, v in out.items() if k not in ("ts", "recovered")}

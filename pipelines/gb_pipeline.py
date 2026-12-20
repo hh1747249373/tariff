@@ -22,7 +22,8 @@ from site_compact import pack_obj, unpack_obj
 from fence import confirm_removed
 from pipeline_common import (is_sampling_noise, mark_noise, has_real_change,
                              modified_details_for, filter_test_items, slim_change, diff_items, stable_business_key, field_snapshot,
-                             preserve_missing, is_off_expired, prev_lookup, modified_snapshots, split_history)
+                             preserve_missing, is_off_expired, prev_lookup, modified_snapshots, split_history,
+                             apply_field_change_dedup)
 
 PROG_DIR = os.path.dirname(os.path.abspath(__file__))
 API = "https://m.10099.com.cn/contact-web/api/goods/"
@@ -555,6 +556,8 @@ def main():
         r = slim_change(mark_noise(r, _bt))
         if has_real_change(r):
             changes[sc] = r
+    # 上游一次字段调整只触发一次：抑制窗口内已登记过的同一处字段改动
+    changes = apply_field_change_dedup(changes, history, out_dir, now)
     if changes:
         entry = {"ts": now}
         entry.update(changes)

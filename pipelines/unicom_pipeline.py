@@ -18,7 +18,7 @@ from fence import confirm_removed
 from pipeline_common import (is_sampling_noise, mark_noise, has_real_change,
                              modified_details_for, filter_test_items, slim_change, diff_items, stable_business_key,
                              is_off_expired, MISS_ROUNDS, prev_lookup, modified_snapshots, split_history,
-                             field_diff_items, item_fields)
+                             field_diff_items, item_fields, apply_field_change_dedup)
 
 PROG_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_API = "https://m.client.10010.com/servicequerybusiness/queryTariffNew/"
@@ -1464,6 +1464,8 @@ def main():
             changes[sc] = r
     meta["_catalog_version"] = CATALOG_VERSION
     meta["_catalog_updated"] = now
+    # 上游一次字段调整只触发一次：抑制窗口内已登记过的同一处字段改动
+    changes = apply_field_change_dedup(changes, history, out_dir, now)
     # 幂等护栏：本轮变化与上一轮记录完全一致 = 同一批业务被反复判成
     # 「新增 + 下架」的重复快照（历史上曾因差分键口径不一致出现）。
     # 正常业务不可能连续两轮在 32 个省份产生逐条完全相同的变更，

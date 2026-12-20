@@ -534,37 +534,105 @@ def pair_renamed_only(old_items, new_items):
     return added, removed, modified, details, before, after
 
 
+def _index_by_name(items):
+    """板块条目按业务名分组，保留出现顺序与同名多版本。"""
+    m = collections.OrderedDict()
+    for it in items or []:
+        m.setdefault(name_of(it), []).append(it)
+    return m
+
+
+def _pair_same_name(om, nm):
+    """把同名条目一对一配对，返回 (pairs, 已配对的 old 索引, 已配对的 new 索引)。
+
+    ★ 2026-12-20 修复「同一业务改动连着触发好几次字段修改」的判定根因：
+      源站同一板块普遍存在**同名但方案编号不同**的多个版本（实测甘肃
+      4375 条里有 74 个重名，如「IPTV移动高清影视包（融合版）」同时有
+      26GS201104 与 26GS200701）。旧实现 `{name_of(i): i}` 让同名后者
+      覆盖前者，于是每轮 diff 到底拿 A 版还是 B 版当基线全看源站返回顺序，
+      上游根本没改字段也会每轮算出 A→B / B→A 的伪字段修改。
+
+      改为：优先用方案编号（业务的稳定标识）一对一配对，剩余同名条目按
+      出现顺序一对一配对；绝不把不同版本折叠成一条，也不张冠李戴。
+    """
+    pairs, used_o, used_n = [], set(), set()
+    for name, ol in om.items():
+        nl = nm.get(name) or []
+        if not nl:
+            continue
+        if len(ol) == 1 and len(nl) == 1:
+            pairs.append((ol[0], nl[0]))
+            used_o.add((name, 0))
+            used_n.add((name, 0))
+            continue
+        by_code = {}
+        for j, it in enumerate(nl):
+            c = _item_plan_code(it)
+            if c and c not in by_code:
+                by_code[c] = j
+        for i, oit in enumerate(ol):
+            c = _item_plan_code(oit)
+            j = by_code.pop(c, None) if c else None
+            if j is None or (name, j) in used_n:
+                continue
+            pairs.append((oit, nl[j]))
+            used_o.add((name, i))
+            used_n.add((name, j))
+        rest_o = [i for i in range(len(ol)) if (name, i) not in used_o]
+        rest_n = [j for j in range(len(nl)) if (name, j) not in used_n]
+        for i, j in zip(rest_o, rest_n):
+            pairs.append((ol[i], nl[j]))
+            used_o.add((name, i))
+            used_n.add((name, j))
+    return pairs, used_o, used_n
+
+
 def diff_items(old_items, new_items):
     """返回 (新增, 下架, 修改, 修改明细 name->[{field,from,to}],
-             修改前快照 name->fields, 修改后快照 name->fields)。以名称为 key。
+             修改前快照 name->fields, 修改后快照 name->fields)。
 
     除了字段级差异明细，还保留修改前后的**完整字段快照**，供前端并排对比
     —— 只看差异片段无法判断改动落在哪个业务上下文里（用户明确要求）。
     """
-    om = {name_of(i): i for i in (old_items or [])}
-    nm = {name_of(i): i for i in (new_items or [])}
-    added = [nm[k] for k in nm if k not in om]
-    removed = [om[k] for k in om if k not in nm]
+    om, nm = _index_by_name(old_items), _index_by_name(new_items)
+    pairs, used_o, used_n = _pair_same_name(om, nm)
+    added = [it for name, lst in nm.items() for j, it in enumerate(lst)
+             if (name, j) not in used_n]
+    removed = [it for name, lst in om.items() for i, it in enumerate(lst)
+               if (name, i) not in used_o]
     modified = []
     modified_details = {}
     mod_before, mod_after = {}, {}
-    for k in om:
-        if k in nm and om[k] != nm[k]:
-            # 字段内容经 _norm_val 归一化后完全相同的条目，是「假修改」
-            # （字段顺序 / HTML 标签 / 空白等序列化差异），不该计入 modified。
-            # ★ 此前这里还有一条「方案编号不同即跳过」的抑制规则，会把
-            #   「同名套餐内容调整 + 编号变更」一并吞掉：用户明确要求任何
-            #   套餐/业务内容变动都要触发「字段修改」。方案编号本身就是
-            #   业务字段，编号变化会作为一条 {field:"方案编号",from,to}
-            #   明细如实展示，故不再跳过。重复震荡由 same_change /
-            #   is_reverse_change 在记录层去重，不在判定层漏报。
-            det = field_diff(om[k], nm[k])
-            if not det:
-                continue   # 归一化后无任何真实字段差异 → 跳过，不误报
-            modified.append(om[k])
+
+    def _add_mod(k, det, before, after):
+        """同名多个版本都有改动时把差异合并展示，不互相覆盖。"""
+        if k in modified_details:
+            seen = {(x.get("field"), x.get("from"), x.get("to"))
+                    for x in modified_details[k]}
+            for x in det:
+                sig = (x.get("field"), x.get("from"), x.get("to"))
+                if sig not in seen:
+                    modified_details[k].append(x)
+                    seen.add(sig)
+        else:
             modified_details[k] = det
-            mod_before[k] = _clip_fields(om[k].get("fields") or {})
-            mod_after[k] = _clip_fields(nm[k].get("fields") or {})
+        mod_before.setdefault(k, _clip_fields(before.get("fields") or {}))
+        mod_after.setdefault(k, _clip_fields(after.get("fields") or {}))
+
+    for oi, ni in pairs:
+        # 字段内容经 _norm_val 归一化后完全相同的条目，是「假修改」
+        # （字段顺序 / HTML 标签 / 空白等序列化差异），不该计入 modified。
+        # ★ 此前这里还有一条「方案编号不同即跳过」的抑制规则，会把
+        #   「同名套餐内容调整 + 编号变更」一并吞掉：用户明确要求任何
+        #   套餐/业务内容变动都要触发「字段修改」。方案编号本身就是
+        #   业务字段，编号变化会作为一条 {field:"方案编号",from,to}
+        #   明细如实展示，故不再跳过。重复震荡由 field_change_dedup 在
+        #   记录层做「一次性触发」去重，不在判定层漏报。
+        det = field_diff(oi, ni)
+        if not det:
+            continue
+        modified.append(oi)
+        _add_mod(name_of(ni) or name_of(oi), det, oi, ni)
     # 改名/改编号配对：源站会批量给存量业务加年份后缀或版本号
     # （「优享畅享59元折扣」→「优享畅享59元折扣2026」、
     #   「全家享99元（…）」→「全家享99元A版（…）」），按名求差会把同一业务
@@ -575,10 +643,11 @@ def diff_items(old_items, new_items):
         det = field_diff(oi, ni)
         if on != nn:
             det = [{"field": "业务名称", "from": on, "to": nn}] + det
+        elif not det:
+            # 名称相同且归一化后无真实字段差异 → 仅序列化差异造成的假配对
+            continue
         modified.append(ni)
-        modified_details[nn] = det
-        mod_before[nn] = _clip_fields(oi.get("fields") or {})
-        mod_after[nn] = _clip_fields(ni.get("fields") or {})
+        _add_mod(nn, det, oi, ni)
     return added, removed, modified, modified_details, mod_before, mod_after
 
 
@@ -1162,6 +1231,30 @@ def main():
             rec[sec]["modified_after"] = {
                 k: clean_fields(v) for k, v in list(mod_after.items())[:MSNAP_LIMIT]
             }
+
+    # 3.2) 字段变更「一次性触发」去重：上游资费专区的一处字段调整只触发一次。
+    # 已发布历史（摘要 + data/hist 分片）里的逐字段差异登记成无向指纹，
+    # 本轮差异若全部落在窗口内已登记指纹中，说明是同一改动的重复触发，
+    # 不再往变化历史里追加橘色「字段修改」。绝不删除任何已发布历史。
+    # ★ 必须放在「回填历史明细」之前：回填会把本轮 diff_details 写进内存里的
+    #   旧记录，若先回填，本轮真实的新字段值会被误登记成「历史上已触发过」，
+    #   从而把新改动也一并抑制（端到端回放实测出的漏报隐患）。
+    from field_change_dedup import (load_ledger, filter_record,
+                                    has_change as _record_has_change)
+    _ledger, _scanned = load_ledger(
+        history, os.path.join(ROOT, "data", "hist"),
+        _hist_ts_file, now, unpack=unpack_shard)
+    rec, _sup, _kept = filter_record(rec, _ledger)
+    if _sup:
+        print("  [字段变更去重] 窗口内已登记字段指纹 %d 条 / 参考历史 %d 轮；"
+              "抑制重复触发 %d 条，保留新改动 %d 条"
+              % (len(_ledger), _scanned, _sup, _kept))
+        # 被抑制的改动不再参与历史记录明细回填
+        for _sec in list(diff_details):
+            _alive = set((((rec.get(_sec) or {}).get("modified_details")) or {}).keys())
+            diff_details[_sec] = {n: x for n, x in diff_details[_sec].items()
+                                  if n in _alive}
+    has_change = _record_has_change(rec)
 
     # 回填历史记录中缺失的字段级修改明细（当日志只有名称列表、无 detail 时，用本次 diff 补齐）
     for rec0 in history:
