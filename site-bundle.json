@@ -3,7 +3,7 @@
   "hash": "37fd7110",
   "size": 492271,
   "files": 49,
-  "generated_at": "2026-12-20 08:56:37",
+  "generated_at": "2026-12-20 09:12:26",
   "sites": {
     "mobile": {
       "updated": "2026-12-20 08:50:41",
@@ -325,8 +325,8 @@
     },
     {
       "path": "data/hist/2026-10-23-06-10-15.json",
-      "size": 2176,
-      "hash": "29a11497"
+      "size": 4066,
+      "hash": "cdca171f"
     },
     {
       "path": "data/hist/2026-10-23-06-57-56.json",
