@@ -56,9 +56,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--window", type=int, default=60)
     ap.add_argument("--strict", action="store_true", help="发现问题即以非零码退出")
+    ap.add_argument("--strict-recent", type=int, default=1,
+                    help="仅最近 N 轮的明细缺失判为当前链路异常（默认最新 1 轮）；"
+                         "更早的降级为历史遗留告警，避免已发布过渡期分片持续红灯")
     args = ap.parse_args()
 
     errors, warnings, summary = [], [], []
+
+    def report(ts, msg):
+        """最新若干轮的明细缺失 = 当前链路故障；更早的属已发布历史，不编造。"""
+        (errors if ts in strict_ts else warnings).append(
+            msg if ts in strict_ts else "历史遗留（%s），%s" % (ts, msg.lower()))
+
     for name, sub in SITES:
         base = os.path.join(ROOT, sub, "data")
         hp = os.path.join(base, "history.json")
@@ -67,6 +76,8 @@ def main():
         if not isinstance(hist, list):
             errors.append("%s: history.json 无法解析" % name)
             continue
+        strict_ts = {str(r.get("ts")) for r in hist[-args.strict_recent:]
+                     if isinstance(r, dict) and r.get("ts")}
         recent = hist[-args.window:]
         mod_rounds, mod_items, checked_shards = 0, 0, 0
         for rec in recent:
@@ -89,8 +100,8 @@ def main():
                     d = unpack_shard(raw) if raw is not None else None
                     sb = (d or {}).get(sec) if isinstance(d, dict) else None
                     if not isinstance(sb, dict):
-                        errors.append("%s %s %s: 缺字段修改分片 %s"
-                                      % (name, rec["ts"], sec, os.path.basename(p)))
+                        report(rec["ts"], "%s %s %s: 缺字段修改分片 %s"
+                               % (name, rec["ts"], sec, os.path.basename(p)))
                         continue
                     checked_shards += 1
                     # 分片里连一份字段修改数据都没有：历史生成时明细就丢了，
@@ -104,8 +115,8 @@ def main():
                         continue
                     for key in ("modified_details", "modified_before", "modified_after"):
                         if not sb.get(key):
-                            errors.append("%s %s %s: 分片缺 %s（前端点开无对照）"
-                                          % (name, rec["ts"], sec, key))
+                            report(rec["ts"], "%s %s %s: 分片缺 %s（前端点开无对照）"
+                                   % (name, rec["ts"], sec, key))
             # 分片有明细但摘要没计数：判定被吞掉的典型症状
             p = shard_path(hist_dir, rec["ts"], sub)
             raw = load(p)
