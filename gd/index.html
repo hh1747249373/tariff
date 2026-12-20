@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="497605c0" data-theme="light" data-op="broadnet">
+<html lang="zh-CN" data-fw-hash="1464bb92" data-theme="light" data-op="broadnet">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -244,7 +244,6 @@ body{
 .trend-lg i{display:block;width:14px;height:4px;border-radius:2px}
 .trend-lg i.lg-add{background:var(--ok)}
 .trend-lg i.lg-del{background:var(--bad)}
-.trend-scale{font-size:10.5px;color:var(--tx3);opacity:.8;font-weight:500}
 .trend-wrap svg{width:100%;height:auto;display:block}
 .trend-empty{padding:28px 0;text-align:center;color:var(--tx3);font-size:12.5px}
 
@@ -2332,11 +2331,12 @@ window.__tariffHistAdopt = function(entries){
   return historyChunks();
 };
 /* ══════════ 近 15 天每日总上下线业务趋势 ══════════
-   参照 https://rdtscx.github.io/arpu/ 消费趋势折线图风格：
-   横向网格 + 面积渐变 + 圆角折线 + 白芯圆点 + 数值/日期标签。
-   颜色沿用本站变化历史的「上架 / 下架」标识色：--ok 上架（上线）、--bad 下架（下线）。
+   柱状图：每日两根纯色矩形柱，无渐变、无动画、无圆角过渡。
+   颜色沿用本站变化历史的「上架 / 下架」标识色：--ok 上架（上线）、--bad 下架（下线），
+   数字标签与柱体同色。日期标签上方留一条加高数字带：上排当日上架、下排当日下架。
    数据直接来自已落盘的 D.history（含本地缓存小包合并结果），不额外发请求。
-   纵轴用 log10(1+v) 刻度：大批量补录批次不会把日常波动压平成一条直线。 */
+   柱高用 log10(1+v) 刻度：一次性大批量补录不会把日常波动压成一条直线；
+   数字带显示的是真实值（大数按万缩写），便于读出精确业务量。 */
 var TREND_DAYS = 15;
 function trendColors(){
   var cs = window.getComputedStyle(document.documentElement);
@@ -2395,82 +2395,75 @@ function drawHistTrend(){
     + '<span class="trend-legend">'
     + '<span class="trend-lg"><i class="lg-add"></i>上架（上线）</span>'
     + '<span class="trend-lg"><i class="lg-del"></i>下架（下线）</span>'
-    + '<span class="trend-scale">纵轴对数刻度</span></span></div>';
+    + '</span></div>';
   if(!data.length){ box.innerHTML = head + '<div class="trend-empty">暂无趋势数据</div>'; return; }
   var c = trendColors();
-  /* 按图表容器实际宽度适配（不依赖 window.innerWidth / CSS 媒体查询），
-     手机端用更窄的 viewBox，文字与圆点等比放大到可读尺寸 */
   var narrow = (box.clientWidth || window.innerWidth) < 520;
-  var W = narrow ? 420 : 640, H = narrow ? 210 : 250;
-  var PL = narrow ? 34 : 40, PR = narrow ? 10 : 16;
-  var PT = narrow ? 20 : 24, PB = narrow ? 30 : 32;
-  var fsDn = narrow ? 13 : 12, fsAx = 12, fsAy = narrow ? 11 : 12;
-  var pw = W - PL - PR, ph = H - PT - PB;
+  var W = narrow ? 500 : 700;
+  var PL = narrow ? 34 : 40, PR = narrow ? 8 : 12, PT = narrow ? 18 : 22;
+  /* NW：日期标签上方的数字带高度（上下位置增大）；DH：日期行高度 */
+  var NW = narrow ? 56 : 60, DH = narrow ? 24 : 26;
+  var ph = narrow ? 170 : 196, H = PT + ph + NW + DH;
+  var base = PT + ph, pw = W - PL - PR, slot = pw / data.length;
+  var fsAx = narrow ? 10.5 : 11.5, fsAy = narrow ? 10.5 : 11.5;
+  /* 数字带 15 列等宽：按最长数值字符数自适应字号，避免相邻列数字重叠 */
+  var maxLen = 1;
+  data.forEach(function(o){
+    maxLen = Math.max(maxLen, String(trendShort(o.add)).length, String(trendShort(o.del)).length);
+  });
+  var fsNum = narrow ? 12 : 13;
+  var numLimit = slot * 0.94 / (maxLen * 0.60);
+  if(fsNum > numLimit){ fsNum = Math.max(8.5, numLimit); }
   var max = 1;
   data.forEach(function(d){ max = Math.max(max, d.add, d.del); });
   var L = Math.log(1 + max) / Math.LN10;
   if(L <= 0){ L = 1; }
-  function x(i){ return PL + pw * i / (data.length - 1); }
-  function y(v){ return PT + ph - ph * (Math.log(1 + Math.max(0, v)) / Math.LN10) / L; }
-  function clampY(v){ return Math.max(PT + 10, Math.min(H - PB - 2, v)); }
+  function y(v){ return base - ph * (Math.log(1 + Math.max(0, v)) / Math.LN10) / L; }
+  function cx(i){ return PL + slot * (i + 0.5); }
+  /* 横向网格 + Y 轴实际刻度 */
   var grid = "";
   [0, 0.5, 1].forEach(function(f){
-    var yy = PT + ph - ph * f;
-    var val = Math.round(Math.pow(10, L * f) - 1);
+    var yy = base - ph * f, val = Math.round(Math.pow(10, L * f) - 1);
     grid += '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy
       + '" stroke="' + c.grid + '" stroke-width="1"/>'
       + '<text class="ay" x="' + (PL - 6) + '" y="' + (yy + 4)
       + '" font-size="' + fsAy + '" font-weight="600" fill="' + c.muted
       + '" text-anchor="end">' + trendShort(val) + '</text>';
   });
-  function series(key, col, gid){
-    var pts = data.map(function(d, i){ return { x:x(i), y:y(d[key]), v:d[key] }; });
-    var line = pts.map(function(p, i){ return (i ? "L" : "M") + p.x.toFixed(1) + " " + p.y.toFixed(1); }).join(" ");
-    var area = "M" + pts[0].x.toFixed(1) + " " + (PT + ph).toFixed(1)
-      + pts.map(function(p){ return "L" + p.x.toFixed(1) + " " + p.y.toFixed(1); }).join(" ")
-      + "L" + pts[pts.length - 1].x.toFixed(1) + " " + (PT + ph).toFixed(1) + "Z";
-    return { pts:pts,
-      def:'<linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">'
-        + '<stop offset="0" stop-color="' + col + '" stop-opacity=".18"/>'
-        + '<stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient>',
-      area:'<path d="' + area + '" fill="url(#' + gid + ')"/>',
-      line:'<path d="' + line + '" fill="none" stroke="' + col
-        + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' };
-  }
-  var a = series("add", c.add, "tgAdd"), d = series("del", c.del, "tgDel");
-  var dots = "", labels = "";
-  function dot(p, col){
-    return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1)
-      + '" r="3.4" fill="#fff" stroke="' + col + '" stroke-width="2.4"/>';
-  }
-  function label(p, col, ly, cls, v){
-    return '<text class="' + cls + '" x="' + p.x.toFixed(1) + '" y="' + ly.toFixed(1)
-      + '" font-size="' + fsDn + '" font-weight="700" fill="' + col
-      + '" text-anchor="middle">' + v + '</text>';
-  }
-  for(var i = 0; i < data.length; i++){
-    var pa = a.pts[i], pd = d.pts[i];
-    dots += dot(pa, c.add) + dot(pd, c.del);
-    /* 手机端 15 个点过密：奇数位不标数值（圆点仍保留），末点必标 */
-    var skip = narrow && (i % 2 === 1) && i !== data.length - 1;
-    var lyA = clampY(pa.y - 12), lyD = clampY(pd.y + 18);
-    if(Math.abs(lyA - lyD) < 20){ lyD = clampY(Math.max(lyD, lyA + 20)); }
-    if(!skip){
-      labels += label(pa, c.add, lyA, "dn", pa.v);
-      labels += label(pd, c.del, lyD, "dn", pd.v);
+  /* 每日两根纯色矩形柱：左=上架（绿）、右=下架（红）。无渐变、无圆角、无动画过渡 */
+  var bw = Math.max(2, Math.min(narrow ? 9 : 12, slot * 0.30));
+  var gap = Math.max(1, slot * 0.06);
+  var bars = "";
+  data.forEach(function(d, i){
+    var xA = cx(i) - bw - gap / 2, xD = cx(i) + gap / 2;
+    var yA = y(d.add), yD = y(d.del);
+    if(d.add > 0){
+      bars += '<rect class="tb-add" x="' + xA.toFixed(1) + '" y="' + yA.toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + (base - yA).toFixed(1)
+        + '" fill="' + c.add + '"/>';
     }
-  }
-  var xlabels = data.map(function(o, i){
-    if(narrow && (i % 2 === 1) && i !== data.length - 1){ return ""; }
-    var tx = Math.max(PL + 2, Math.min(x(i), W - PR - 18));
-    return '<text class="ax" x="' + tx.toFixed(1) + '" y="' + (H - 8)
-      + '" font-size="' + fsAx + '" font-weight="700" fill="' + c.muted
-      + '" text-anchor="middle">' + o.day.slice(5) + '</text>';
-  }).join("");
+    if(d.del > 0){
+      bars += '<rect class="tb-del" x="' + xD.toFixed(1) + '" y="' + yD.toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + (base - yD).toFixed(1)
+        + '" fill="' + c.del + '"/>';
+    }
+  });
+  /* 日期上方数字带：上排当日上架（绿）、下排当日下架（红），与日期列一一对齐 */
+  var nums = "";
+  var yAdd = base + (narrow ? 19 : 21), yDel = base + (narrow ? 39 : 42);
+  var yDay = base + NW + (narrow ? 15 : 17);
+  data.forEach(function(o, i){
+    var xx = cx(i).toFixed(1);
+    nums += '<text class="tn-add" x="' + xx + '" y="' + yAdd + '" font-size="' + fsNum
+      + '" font-weight="700" fill="' + c.add + '" text-anchor="middle">' + trendShort(o.add) + '</text>';
+    nums += '<text class="tn-del" x="' + xx + '" y="' + yDel + '" font-size="' + fsNum
+      + '" font-weight="700" fill="' + c.del + '" text-anchor="middle">' + trendShort(o.del) + '</text>';
+    nums += '<text class="ax" x="' + xx + '" y="' + yDay + '" font-size="' + fsAx
+      + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + o.day.slice(5) + '</text>';
+  });
   box.innerHTML = head + '<svg viewBox="0 0 ' + W + ' ' + H
-    + '" role="img" aria-label="近15天每日总上下线业务趋势图">'
-    + '<defs>' + a.def + d.def + '</defs>' + grid
-    + a.area + d.area + a.line + d.line + dots + labels + xlabels + '</svg>';
+    + '" role="img" aria-label="近15天每日总上下线业务趋势柱状图">'
+    + grid + bars + nums + '</svg>';
 }
 /* 缓存部署 / 小包落盘的声明式部分更新完成后，图表随最新历史一起重绘 */
 window.addEventListener("tariff-partial-update", drawHistTrend);
