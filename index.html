@@ -1313,9 +1313,6 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 
 /* ── 趋势图当日明细二级页（沿用站内玻璃风，不引入新色值） ── */
 .trend-tip{font-size:11px;color:var(--tx3);font-weight:600}
-/* 图例色块颜色由 JS 从站内 .p-pre / --ok / --bad 读取后内联注入，不自定义色值 */
-.trend-lg{font-size:10.5px;color:var(--tx3);display:inline-flex;align-items:center;gap:5px;font-weight:600}
-.trend-lg i{display:inline-block;width:8px;height:8px;border-radius:2px;flex:none}
 .trend-wrap svg .td-hit{fill:transparent;cursor:pointer}
 .trend-wrap svg .td-hit:hover{fill:var(--glass2)}
 #tdMask{z-index:97}
@@ -2916,16 +2913,14 @@ window.__tariffHistAdopt = function(entries){
 };
 /* ══════════ 每日总上下线业务趋势（绿红双柱 + 当日明细二级页） ══════════
     柱状图口径（用户指定）：
-      · 绿色 = 本日真实上架（新增上架 new），红色 = 本日下架（off）；颜色沿用
-        站内 --ok / --bad，不自定义色值。
-      · 蓝色底座 = 预计上架（pre）：遍历全部历史片段，凡带「预计上架」标签的
-        业务/套餐，按该标签标注的上架日期归集；颜色严格取站内 .p-pre 标签的
-        computed color，随主题走，不自定义色值。
-      · 未来日期：只有预计上架时，画 1 根蓝色柱（柱值 = 预计上架数）。
-      · 到达该日：蓝色底座保留在下，绿色（本日真实上架）叠加在蓝色上方，
-        即「一个人站在另一个人头上」的同列堆叠，对数刻度按累计值换算。
-      · 往期所有月份/日期统一本规则：凡有预计上架标注的日期都有蓝色底座，
-        凡有当日新增上架的日期都在其上叠绿柱，不受未来/过去区分影响。
+      · 只保留绿色 = 上架、红色 = 下架两根柱，颜色沿用站内 --ok / --bad，
+        不自定义色值、不引入第三种柱色与图例色块。
+      · 绿色上架 = 本日真实上架（新增上架 new）+ 预计上架（pre，遍历全部历史
+        片段按标签标注的上架日期归集）。预计上架不再单独画柱，直接并入当天
+        绿柱，计数总量与口径保持一致；未来日期只有预计上架时同样画绿柱。
+      · 往期所有月份/日期统一本规则：凡有预计上架标注的日期都并入该日绿柱，
+        凡有当日新增上架的日期也一样，不受未来/过去区分影响。
+      · 红色 = 本日下架（off），始终独立在右半列。
     上架规则为「今天上架」：历史补录(back) 是往期业务、只在本日被采集到，
     不计入本日上架，也不出现在二级页的「上架业务」区块，单独分组并记述性质。
     数据全部来自真实历史明细，按省份累积缓存，避免小包落盘后的部分更新清零。
@@ -2933,43 +2928,15 @@ window.__tariffHistAdopt = function(entries){
     总上架 / 总下架业务与套餐资费。 */
 var TREND_DAYS = 15;
 var TODAY_MARK = "#fde68a";   /* 「今天」小三角专用浅黄色（用户指定） */
-/* 蓝色严格取本页「预计上架」标识色：优先读实际 .pill.p-pre 的 computed color，
-   视图里暂无该标签时临时插一个同类标签取色，随浅色/深色主题自动切换。 */
-function trendPreColor(c){
-  var el = document.querySelector(".pill.p-pre") || document.querySelector(".p-pre"), tmp = null, col = "";
-  if(!el){
-    tmp = document.createElement("span");
-    tmp.className = "pill p-pre";
-    tmp.style.position = "absolute";
-    tmp.style.left = "-9999px";
-    tmp.textContent = "预计上架";
-    (document.body || document.documentElement).appendChild(tmp);
-    el = tmp;
-  }
-  try{ col = String(window.getComputedStyle(el).color || "").trim(); }catch(e){}
-  if(tmp && tmp.parentNode){ tmp.parentNode.removeChild(tmp); }
-  if(col){ return col; }
-  var q = document.querySelector(".chip.c-pre") || document.querySelector(".mini-bars i.b-pre");
-  if(q){
-    try{
-      var qs = window.getComputedStyle(q);
-      col = String(qs.color || "").trim();
-      if(!col || col === "rgb(0, 0, 0)"){ col = String(qs.backgroundColor || "").trim(); }
-    }catch(e){}
-  }
-  return col || c.muted;
-}
 function trendColors(){
   var cs = window.getComputedStyle(document.documentElement);
   function v(n, d){ return String(cs.getPropertyValue(n) || "").trim() || d; }
-  var o = {
+  return {
     add: v("--ok", "#059669"), del: v("--bad", "#e11d48"),
     muted: v("--tx3", "#7c8aa5"),
     grid: document.documentElement.getAttribute("data-theme") === "dark"
       ? "rgba(255,255,255,.10)" : "#e7ebf2"
   };
-  o.pre = trendPreColor(o);
-  return o;
 }
 function trendAddDays(ymd, delta){
   var p = String(ymd).split("-");
@@ -3037,7 +3004,7 @@ function trendDayScan(hist){
           var dt = histKindDate(c, pair[0], name);
           var e = trendEntry(c, h, pair[0], name, dt);
           put(s.items, rec, prov, e);
-          /* 预计上架：按标签标注的上架日期，在该日上架计数 +1（不再画蓝柱） */
+          /* 预计上架：按标签标注的上架日期归集，绘制时并入该日绿柱 */
           if(pair[0] === "pre" && /^\d{4}-\d{2}-\d{2}$/.test(dt)){
             put(s.preItems, dt, prov, e);
           }
@@ -3091,11 +3058,11 @@ function trendItemCount(t, day, prov, kinds){
 }
 /* 绿色上架：只算「本日真实上架」的新增业务（new）。
    历史补录(back)是往期业务、仅在本日被采集到，不计入本日上架；
-   预计上架(pre)按标注日期归到蓝色底座，也不计入绿色。 */
+   预计上架(pre)按标注日期单独归集，绘制时并入同一根绿柱。 */
 function trendAddCount(day, prov){
   return trendItemCount(TREND_CACHE.items, day, prov, ["new"]);
 }
-/* 蓝色底座：按预计上架标签标注的上架日期归集（含未来日期与往期所有月份） */
+/* 预计上架计数：按预计上架标签标注的上架日期归集（含未来日期与往期所有月份） */
 function trendPreCount(day, prov){
   return trendItemCount(TREND_CACHE.preItems, day, prov, null);
 }
@@ -3136,7 +3103,7 @@ function trendSeries(){
     seen[d] = true;
   }
   /* 未来预计上架日：历史片段里出现过该上架日期的标签，就算当天尚未到达，
-     也照样画出蓝色预计上架柱；到达该日后蓝柱保留、绿色叠加在上方。 */
+     也照样把这一列画出来，预计上架数并入当天的绿柱（与往期统一规则）。 */
   Object.keys(TREND_CACHE.preItems).forEach(function(d){
     if(seen[d] || d <= last || !(trendPreCount(d, prov) > 0)){ return; }
     out.push({ day:d, add:trendAddCount(d, prov), pre:trendPreCount(d, prov),
@@ -3276,9 +3243,8 @@ function trendRenderDay(day){
     + '<div class="td-c p"><div class="n">' + trendShort(d.pre) + '</div><div class="l">预计上架</div></div>';
   document.getElementById("tdSrc").innerHTML = "数据依据：本站变化历史真实记录（全部历史片段）"
     + (d.prov ? " · 当前筛选 " + esc((window.NAME_MAP && NAME_MAP[d.prov]) || d.prov) : " · 全部省份")
-    + " · 上架规则为本日真实上架；历史补录是以前的业务、只在本日被查到，不计入本日上架，"
-    + "已单独分组记述。预计上架按标签标注的上架日期归为蓝色底座，到达当日在蓝柱上叠加绿色上架。"
-    + "点击业务名可查看该条的资费详情。";
+    + " · 上架规则为本日上架；历史补录是以前的业务、只在本日被查到，"
+    + "不计入本日上架，已单独分组。点击业务名可查看资费详情。";
   var body = trendGroupHTML("上架业务（本日新增上架）", "a", d.up, day)
            + trendGroupHTML("预计上架（标注本日上架）", "p", d.preUp, day)
            + trendGroupHTML("下架业务（下线停售）", "d", d.down, day)
@@ -3347,7 +3313,7 @@ document.addEventListener("keydown", function(e){
   if(e.key === "Escape" && TREND_OPEN_DAY){ closeTrendDay(); }
 });
 function drawHistTrend(){
-  /* __TREND_V10：蓝底(预计上架) + 绿顶(当日上架)堆叠、历史补录不计上架、点击弹出当日分类明细二级页 */
+  /* __TREND_V10：纯绿红双柱（预计上架并入绿柱）、历史补录不计上架、点击弹出当日分类明细二级页 */
   var box = document.getElementById("histTrend");
   if(!box){ return; }
   var data = trendSeries();
@@ -3359,15 +3325,10 @@ function drawHistTrend(){
       setPickText(_hpEl, hp ? ((window.NAME_MAP && NAME_MAP[hp]) || hp) : "全部省份", "");
     }
   }catch(e){}
-  var future = 0;
-  data.forEach(function(o){ if(o.future){ future++; } });
   var c = trendColors();
   var head = '<div class="trend-head"><span class="trend-ttl">每日总上下线业务趋势'
-    + scope + (future ? " · 含未来预计上架" : "") + '</span>'
-    + '<span class="trend-tip">点击日期查看当日业务明细</span>'
-    + '<span class="trend-lg"><i style="background:' + c.pre + '"></i>预计上架(下)'
-    + '<i style="background:' + c.add + '"></i>当日上架(叠上)'
-    + '<i style="background:' + c.del + '"></i>下架</span></div>';
+    + scope + '</span>'
+    + '<span class="trend-tip">点击日期查看当日业务明细</span></div>';
   if(!data.length){ box.innerHTML = head + '<div class="trend-empty">暂无趋势数据</div>'; return; }
   var narrow = (box.clientWidth || window.innerWidth) < 520;
   var W = narrow ? 500 : 700;
@@ -3386,7 +3347,7 @@ function drawHistTrend(){
   var fsNum = narrow ? 12 : 13;
   var numLimit = slot * 0.94 / (maxLen * 0.60);
   if(fsNum > numLimit){ fsNum = Math.max(8.5, numLimit); }
-  /* 对数刻度按「蓝底 + 绿顶」累计值取上限，保证堆叠后总高不越界 */
+  /* 对数刻度按「绿柱上架合计 = 本日新增 + 预计上架」与红柱下架取上限 */
   var max = 1;
   data.forEach(function(d){ max = Math.max(max, d.add + (d.pre || 0), d.del); });
   var L = Math.log(1 + max) / Math.LN10;
@@ -3402,23 +3363,18 @@ function drawHistTrend(){
       + '" font-size="' + fsAy + '" font-weight="600" fill="' + c.muted
       + '" text-anchor="end">' + trendShort(val) + '</text>';
   });
-  /* 同列堆叠：蓝色预计上架在下、绿色当日上架叠在蓝色上方（一个人站在另一个人头上），
-     红色下架独立在右半列。蓝绿色块共用 xA，保证上下严丝合缝、宽度一致。 */
+  /* 绿红双柱：绿(左)上架 = 本日真实上架 + 预计上架，合并成一根绿柱；
+     红(右)下架独立。两柱同宽，不引入第三种柱色、不做分段堆叠。 */
   var bw = Math.max(2, Math.min(narrow ? 11 : 14, slot / 2.8));
   var gap = Math.max(1, slot * 0.06);
   var bars = "";
   data.forEach(function(d, i){
     var cc = cx(i), xA = cc - bw - gap / 2, xD = cc + gap / 2;
-    var pre = d.pre || 0;
-    if(pre > 0){
-      bars += '<rect class="tb-pre" x="' + xA.toFixed(1) + '" y="' + y(pre).toFixed(1)
-        + '" width="' + bw.toFixed(1) + '" height="' + (base - y(pre)).toFixed(1)
-        + '" fill="' + c.pre + '"><title>' + d.day + ' 预计上架 ' + trendShort(pre) + '</title></rect>';
-    }
-    if(d.add > 0){
-      bars += '<rect class="tb-add" x="' + xA.toFixed(1) + '" y="' + y(pre + d.add).toFixed(1)
-        + '" width="' + bw.toFixed(1) + '" height="' + (y(pre) - y(pre + d.add)).toFixed(1)
-        + '" fill="' + c.add + '"><title>' + d.day + ' 当日上架 ' + trendShort(d.add) + '</title></rect>';
+    var up = d.add + (d.pre || 0);
+    if(up > 0){
+      bars += '<rect class="tb-add" x="' + xA.toFixed(1) + '" y="' + y(up).toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + (base - y(up)).toFixed(1)
+        + '" fill="' + c.add + '"><title>' + d.day + ' 上架 ' + trendShort(up) + '</title></rect>';
     }
     if(d.del > 0){
       bars += '<rect class="tb-del" x="' + xD.toFixed(1) + '" y="' + y(d.del).toFixed(1)
@@ -3427,7 +3383,9 @@ function drawHistTrend(){
     }
   });
   /* 日期上方数字带：上=上架（绿）、下=下架（红），与日期列一一对齐 */
-  var nums = "", todayC = trendToday();
+  /* 今天三角只按「北京时间今天」标一个：trendToday() 还返回 UTC 日期用于兼容
+     历史日期列，若两个候选同时落在窗口内（午夜前后跨日），会画出两个三角。 */
+  var nums = "", bjToday = trendToday()[0];
   var yAdd = base + (narrow ? 18 : 20), yDel = base + (narrow ? 38 : 41);
   var yDay = base + NW + (narrow ? 15 : 17);
   var yMo = yDay + (narrow ? 17 : 18), yYr = yMo + (narrow ? 14 : 15);
@@ -3441,10 +3399,10 @@ function drawHistTrend(){
     var dd = Number(o.day.slice(8, 10)), mm = Number(o.day.slice(5, 7));
     var isMonthHead = (dd === 1), isYearHead = (isMonthHead && mm === 1);
     var dl = String(dd);
-    /* 上行数字：有当日上架显示绿色值；只有预计上架时显示蓝色值（柱值为 1 即显示 1）；
-       两者皆无时用中性色显示 0，避免把「无数据」误染成预计上架蓝，保持图例口径纯净。 */
+    /* 上行数字：口径与配色统一 —— 有上架就显示绿色值，无上架用中性色显示 0；
+       预计上架与当日上架不再做颜色区分，保持只对绿/红两色。 */
     var addVal = o.add > 0 ? o.add : (o.pre || 0);
-    var addCol = o.add > 0 ? c.add : (o.pre > 0 ? c.pre : c.muted);
+    var addCol = addVal > 0 ? c.add : c.muted;
     nums += '<text class="tn-add" x="' + xxS + '" y="' + yAdd + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + addCol + '" text-anchor="middle">' + trendShort(addVal) + '</text>';
     nums += '<text class="tn-del" x="' + xxS + '" y="' + yDel + '" font-size="' + fsNum
@@ -3460,7 +3418,7 @@ function drawHistTrend(){
         + '" font-weight="600" fill="' + c.muted + '" text-anchor="middle">'
         + o.day.slice(0, 4) + '</text>';
     }
-    if(!o.future && todayC.indexOf(o.day) >= 0){
+    if(!o.future && o.day === bjToday){
       var ty = yDay + 4, s = narrow ? 3.0 : 3.4;
       nums += '<polygon class="tn-today" points="' + (xx - s).toFixed(1) + ',' + (ty + s * 1.6).toFixed(1)
         + ' ' + (xx + s).toFixed(1) + ',' + (ty + s * 1.6).toFixed(1)
@@ -3476,7 +3434,7 @@ function drawHistTrend(){
       + '"><title>' + o.day + ' · 点击查看当日业务明细</title></rect>';
   });
   box.innerHTML = head + '<svg viewBox="0 0 ' + W + ' ' + H
-    + '" role="img" aria-label="每日总上下线业务趋势柱状图（蓝预计上架在下 / 绿当日上架叠上 / 红下架，可点击查看当日明细）">'
+    + '" role="img" aria-label="每日总上下线业务趋势柱状图（绿上架 / 红下架，可点击查看当日明细）">'
     + grid + bars + nums + hits + '</svg>';
 }
 /* 缓存部署 / 小包落盘的声明式部分更新完成后，图表随最新历史一起重绘 */
