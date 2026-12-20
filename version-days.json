@@ -1,12 +1,12 @@
 {
-  "latest": "ca1ccd13",
+  "latest": "409c0653",
   "day": "20261220",
-  "updated": "2026-12-20 09:16:46",
+  "updated": "2026-12-20 09:31:44",
   "days": [
     {
       "day": "20261220",
-      "hash": "ca1ccd13",
-      "ver": "20261220T011646",
+      "hash": "409c0653",
+      "ver": "20261220T013144",
       "packs": {
         "mobile": {
           "file": "data/hpacks/day-20261220.json.gz",
