@@ -1313,6 +1313,9 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 
 /* ── 趋势图当日明细二级页（沿用站内玻璃风，不引入新色值） ── */
 .trend-tip{font-size:11px;color:var(--tx3);font-weight:600}
+/* 图例色块颜色由 JS 从站内 .p-pre / --ok / --bad 读取后内联注入，不自定义色值 */
+.trend-lg{font-size:10.5px;color:var(--tx3);display:inline-flex;align-items:center;gap:5px;font-weight:600}
+.trend-lg i{display:inline-block;width:8px;height:8px;border-radius:2px;flex:none}
 .trend-wrap svg .td-hit{fill:transparent;cursor:pointer}
 .trend-wrap svg .td-hit:hover{fill:var(--glass2)}
 #tdMask{z-index:97}
@@ -1323,10 +1326,12 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 .td-c .l{font-size:11px;color:var(--tx2);margin-top:2px;font-weight:600}
 .td-c.a .n{color:var(--ok)}
 .td-c.d .n{color:var(--bad)}
+.td-c.p .n{color:var(--tx3)}
 .td-src{font-size:11.5px;color:var(--tx3);line-height:1.7;margin:0 0 10px;padding:8px 10px;border-radius:9px;background:var(--glass2);border:1px solid var(--bd)}
 .td-sec{font-size:11.5px;font-weight:800;color:var(--tx2);margin:12px 0 6px;display:flex;align-items:center;gap:7px}
 .td-sec::before{content:'';width:3px;height:12px;border-radius:2px;flex:none;background:var(--ok)}
 .td-sec.d::before{background:var(--bad)}
+.td-sec.p::before,.td-sec.b::before{background:var(--tx3)}
 .td-prov{font-size:11.5px;font-weight:700;color:var(--tx2);margin:8px 0 4px}
 .td-chips{display:flex;flex-wrap:wrap;gap:6px}
 .td-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:5px 10px;border-radius:9px;
@@ -2910,24 +2915,61 @@ window.__tariffHistAdopt = function(entries){
   return historyChunks();
 };
 /* ══════════ 每日总上下线业务趋势（绿红双柱 + 当日明细二级页） ══════════
-    柱状图：每日纯色矩形柱，无渐变、无动画、无圆角过渡，仅 绿(上架) / 红(下架)。
-    颜色沿用本站变化历史标识色：--ok 上架（绿）、--bad 下架（红），不自定义色值。
-    预计上架：不再绘制独立蓝色柱。遍历全部历史片段，凡出现「预计上架」标签的
-    业务/套餐，就按该标签标注的上架日期，在该日的上架（绿柱）计数 +1。
-    数据全部来自真实历史明细，统计结果按省份累积缓存，避免小包落盘后的
-    部分更新把明细/计数清零。点击任一天的柱状图列，弹出与本站同款玻璃风
-    二级页，展示当天已分类好的总上架 / 总下架业务与套餐资费。 */
+    柱状图口径（用户指定）：
+      · 绿色 = 本日真实上架（新增上架 new），红色 = 本日下架（off）；颜色沿用
+        站内 --ok / --bad，不自定义色值。
+      · 蓝色底座 = 预计上架（pre）：遍历全部历史片段，凡带「预计上架」标签的
+        业务/套餐，按该标签标注的上架日期归集；颜色严格取站内 .p-pre 标签的
+        computed color，随主题走，不自定义色值。
+      · 未来日期：只有预计上架时，画 1 根蓝色柱（柱值 = 预计上架数）。
+      · 到达该日：蓝色底座保留在下，绿色（本日真实上架）叠加在蓝色上方，
+        即「一个人站在另一个人头上」的同列堆叠，对数刻度按累计值换算。
+      · 往期所有月份/日期统一本规则：凡有预计上架标注的日期都有蓝色底座，
+        凡有当日新增上架的日期都在其上叠绿柱，不受未来/过去区分影响。
+    上架规则为「今天上架」：历史补录(back) 是往期业务、只在本日被采集到，
+    不计入本日上架，也不出现在二级页的「上架业务」区块，单独分组并记述性质。
+    数据全部来自真实历史明细，按省份累积缓存，避免小包落盘后的部分更新清零。
+    点击任一天的柱状图列，弹出与本站同款玻璃风二级页，展示当天已分类好的
+    总上架 / 总下架业务与套餐资费。 */
 var TREND_DAYS = 15;
 var TODAY_MARK = "#fde68a";   /* 「今天」小三角专用浅黄色（用户指定） */
+/* 蓝色严格取本页「预计上架」标识色：优先读实际 .pill.p-pre 的 computed color，
+   视图里暂无该标签时临时插一个同类标签取色，随浅色/深色主题自动切换。 */
+function trendPreColor(c){
+  var el = document.querySelector(".pill.p-pre") || document.querySelector(".p-pre"), tmp = null, col = "";
+  if(!el){
+    tmp = document.createElement("span");
+    tmp.className = "pill p-pre";
+    tmp.style.position = "absolute";
+    tmp.style.left = "-9999px";
+    tmp.textContent = "预计上架";
+    (document.body || document.documentElement).appendChild(tmp);
+    el = tmp;
+  }
+  try{ col = String(window.getComputedStyle(el).color || "").trim(); }catch(e){}
+  if(tmp && tmp.parentNode){ tmp.parentNode.removeChild(tmp); }
+  if(col){ return col; }
+  var q = document.querySelector(".chip.c-pre") || document.querySelector(".mini-bars i.b-pre");
+  if(q){
+    try{
+      var qs = window.getComputedStyle(q);
+      col = String(qs.color || "").trim();
+      if(!col || col === "rgb(0, 0, 0)"){ col = String(qs.backgroundColor || "").trim(); }
+    }catch(e){}
+  }
+  return col || c.muted;
+}
 function trendColors(){
   var cs = window.getComputedStyle(document.documentElement);
   function v(n, d){ return String(cs.getPropertyValue(n) || "").trim() || d; }
-  return {
+  var o = {
     add: v("--ok", "#059669"), del: v("--bad", "#e11d48"),
     muted: v("--tx3", "#7c8aa5"),
     grid: document.documentElement.getAttribute("data-theme") === "dark"
       ? "rgba(255,255,255,.10)" : "#e7ebf2"
   };
+  o.pre = trendPreColor(o);
+  return o;
 }
 function trendAddDays(ymd, delta){
   var p = String(ymd).split("-");
@@ -3047,9 +3089,15 @@ function trendItemCount(t, day, prov, kinds){
   });
   return n;
 }
+/* 绿色上架：只算「本日真实上架」的新增业务（new）。
+   历史补录(back)是往期业务、仅在本日被采集到，不计入本日上架；
+   预计上架(pre)按标注日期归到蓝色底座，也不计入绿色。 */
 function trendAddCount(day, prov){
-  return trendItemCount(TREND_CACHE.items, day, prov, ["new", "back", "pre"])
-       + trendItemCount(TREND_CACHE.preItems, day, prov, null);
+  return trendItemCount(TREND_CACHE.items, day, prov, ["new"]);
+}
+/* 蓝色底座：按预计上架标签标注的上架日期归集（含未来日期与往期所有月份） */
+function trendPreCount(day, prov){
+  return trendItemCount(TREND_CACHE.preItems, day, prov, null);
 }
 function trendDelCount(day, prov){ return trendItemCount(TREND_CACHE.items, day, prov, ["off"]); }
 function trendEntries(t, day, prov){
@@ -3062,32 +3110,37 @@ function trendSeries(){
   /* 有明细就刷新缓存，骨架数据不清零 —— 保证部分更新后统计一直生效 */
   trendAbsorb(trendDayScan(hist));
   var prov = (window.state && state.h) || "", last = "";
+  var t0 = trendToday()[0];
   hist.forEach(function(h){
     var day = String(h.ts || "").slice(0, 10);
-    if(/^\d{4}-\d{2}-\d{2}$/.test(day) && day > last){ last = day; }
+    /* 只认不晚于今天的真实记录日：未来日期不可能有采集记录，异常/骨架数据
+       若混入未来 ts，也不能把 15 天窗口整体拉到未来。 */
+    if(/^\d{4}-\d{2}-\d{2}$/.test(day) && day > last && day <= t0){ last = day; }
   });
   /* last 只取「记录日」：预计上架目标日可能跨年，不能用它当窗口终点 */
-  Object.keys(TREND_CACHE.items).forEach(function(d){ if(d > last){ last = d; } });
+  Object.keys(TREND_CACHE.items).forEach(function(d){ if(d > last && d <= t0){ last = d; } });
   if(!Object.keys(TREND_CACHE.items).length && !Object.keys(TREND_CACHE.preItems).length){ trendEnsure(); }
   /* ── 窗口终点至少覆盖今天 ─────────────────────────────────────────────
      图表是「每日依据」：某站数据滞后（最后记录日早于今天）时，旧逻辑把 15 天
      窗口钉在最后记录日，今天这一列就缺失，浅黄「今天」三角也不显示，且看不出
-     数据滞后。因此把窗口终点抬到今天；同时用 今天+14 天 封顶，避免个别极远的
-     未来记录日把今天挤出 15 天窗口。北京时间口径与站点展示一致。 */
-  var t0 = trendToday()[0], endCap = trendAddDays(t0, TREND_DAYS - 1);
+     数据滞后。记录日已限制不晚于今天，endCap 再兜一层，保证今天始终在窗口内。
+     北京时间口径与站点展示一致。 */
+  var endCap = trendAddDays(t0, TREND_DAYS - 1);
   if(!last || last < t0){ last = t0; }
   if(last > endCap){ last = endCap; }
   var out = [], seen = {};
   for(var i = TREND_DAYS - 1; i >= 0; i--){
     var d = trendAddDays(last, -i);
-    out.push({ day:d, add:trendAddCount(d, prov), del:trendDelCount(d, prov), future:false });
+    out.push({ day:d, add:trendAddCount(d, prov), pre:trendPreCount(d, prov),
+               del:trendDelCount(d, prov), future:false });
     seen[d] = true;
   }
   /* 未来预计上架日：历史片段里出现过该上架日期的标签，就算当天尚未到达，
-     也照样把这一列的上架（绿）柱画出来 —— 与原先「未来蓝柱」同样的真实依据。 */
+     也照样画出蓝色预计上架柱；到达该日后蓝柱保留、绿色叠加在上方。 */
   Object.keys(TREND_CACHE.preItems).forEach(function(d){
-    if(seen[d] || d <= last || !(trendItemCount(TREND_CACHE.preItems, d, prov, null) > 0)){ return; }
-    out.push({ day:d, add:trendAddCount(d, prov), del:trendDelCount(d, prov), future:true });
+    if(seen[d] || d <= last || !(trendPreCount(d, prov) > 0)){ return; }
+    out.push({ day:d, add:trendAddCount(d, prov), pre:trendPreCount(d, prov),
+               del:trendDelCount(d, prov), future:true });
     seen[d] = true;
   });
   out.sort(function(a, b){ return a.day < b.day ? -1 : (a.day > b.day ? 1 : 0); });
@@ -3154,20 +3207,31 @@ function trendKindPill(k){
 }
 function trendDayData(day){
   var prov = (window.state && state.h) || "";
-  var all = trendEntries(TREND_CACHE.items, day, prov).concat(trendEntries(TREND_CACHE.preItems, day, prov));
-  var up = [], down = [], seen = {};
-  all.forEach(function(e){
+  /* items[day]：按「记录日」归集的当日采集明细；preItems[day]：按「标注上架日」
+     归集的预计上架构。二者分列，历史补录单独成组，不与今日上架混在一起。 */
+  var rec = trendEntries(TREND_CACHE.items, day, prov);
+  var pre = trendEntries(TREND_CACHE.preItems, day, prov);
+  var up = [], preUp = [], down = [], back = [], seen = {};
+  function add(list, e){
     var key = e.ts + "|" + e.prov + "|" + e.kind + "|" + e.name;
     if(seen[key]){ return; }
-    seen[key] = 1;
-    (e.kind === "off" ? down : up).push(e);
+    seen[key] = 1; list.push(e);
+  }
+  rec.forEach(function(e){
+    if(e.kind === "new"){ add(up, e); }
+    else if(e.kind === "off"){ add(down, e); }
+    else if(e.kind === "back"){ add(back, e); }
+    /* rec 里的 pre 是「本日采集到、标注未来上架」，其明细由 preItems 按标注日
+       给出，此处不重复计入本日的预计上架分组 */
   });
+  pre.forEach(function(e){ if(e.kind === "pre"){ add(preUp, e); } });
   var series = trendSeries(), row = null;
   series.forEach(function(o){ if(o.day === day){ row = o; } });
   var frag = Object.keys(TREND_CACHE.frag[day] || {}).length;
   var provs = {};
-  up.concat(down).forEach(function(e){ provs[e.prov] = 1; });
-  return { up:up, down:down, add:(row ? row.add : 0), del:(row ? row.del : 0),
+  up.concat(preUp).concat(down).concat(back).forEach(function(e){ provs[e.prov] = 1; });
+  return { up:up, preUp:preUp, down:down, back:back,
+           add:(row ? row.add : 0), pre:(row ? row.pre : 0), del:(row ? row.del : 0),
            frag:frag, provs:Object.keys(provs).length, prov:prov };
 }
 function trendGroupHTML(title, cls, arr, day){
@@ -3208,16 +3272,20 @@ function trendRenderDay(day){
     '<div class="td-c a"><div class="n">' + trendShort(d.add) + '</div><div class="l">总上架</div></div>'
     + '<div class="td-c d"><div class="n">' + trendShort(d.del) + '</div><div class="l">总下架</div></div>'
     + '<div class="td-c"><div class="n">' + trendShort(d.frag) + '</div><div class="l">历史片段</div></div>'
-    + '<div class="td-c"><div class="n">' + trendShort(d.provs) + '</div><div class="l">涉及省份</div></div>';
+    + '<div class="td-c"><div class="n">' + trendShort(d.provs) + '</div><div class="l">涉及省份</div></div>'
+    + '<div class="td-c p"><div class="n">' + trendShort(d.pre) + '</div><div class="l">预计上架</div></div>';
   document.getElementById("tdSrc").innerHTML = "数据依据：本站变化历史真实记录（全部历史片段）"
     + (d.prov ? " · 当前筛选 " + esc((window.NAME_MAP && NAME_MAP[d.prov]) || d.prov) : " · 全部省份")
-    + " · 分类口径与变化历史一致；预计上架已按标注日期计入当天上架。"
+    + " · 上架规则为本日真实上架；历史补录是以前的业务、只在本日被查到，不计入本日上架，"
+    + "已单独分组记述。预计上架按标签标注的上架日期归为蓝色底座，到达当日在蓝柱上叠加绿色上架。"
     + "点击业务名可查看该条的资费详情。";
-  var body = trendGroupHTML("上架业务（含新增 / 补录 / 预计上架）", "a", d.up, day)
-           + trendGroupHTML("下架业务（下线停售）", "d", d.down, day);
+  var body = trendGroupHTML("上架业务（本日新增上架）", "a", d.up, day)
+           + trendGroupHTML("预计上架（标注本日上架）", "p", d.preUp, day)
+           + trendGroupHTML("下架业务（下线停售）", "d", d.down, day)
+           + trendGroupHTML("历史补录（往期业务，仅本日被查到，不计入本日上架）", "b", d.back, day);
   document.getElementById("tdBody").innerHTML = body ||
     ('<div class="dfnone">' + esc("当日无上架/下架业务明细") + "</div>");
-  trendFeeEnsure(d.up.concat(d.down), day);
+  trendFeeEnsure(d.up.concat(d.preUp).concat(d.down).concat(d.back), day);
 }
 function trendRefreshOpen(){
   if(TREND_OPEN_DAY){ trendRenderDay(TREND_OPEN_DAY); }
@@ -3279,7 +3347,7 @@ document.addEventListener("keydown", function(e){
   if(e.key === "Escape" && TREND_OPEN_DAY){ closeTrendDay(); }
 });
 function drawHistTrend(){
-  /* __TREND_V10：去蓝柱、预计上架并入绿色上架、点击弹出当日分类明细二级页 */
+  /* __TREND_V10：蓝底(预计上架) + 绿顶(当日上架)堆叠、历史补录不计上架、点击弹出当日分类明细二级页 */
   var box = document.getElementById("histTrend");
   if(!box){ return; }
   var data = trendSeries();
@@ -3293,11 +3361,14 @@ function drawHistTrend(){
   }catch(e){}
   var future = 0;
   data.forEach(function(o){ if(o.future){ future++; } });
+  var c = trendColors();
   var head = '<div class="trend-head"><span class="trend-ttl">每日总上下线业务趋势'
     + scope + (future ? " · 含未来预计上架" : "") + '</span>'
-    + '<span class="trend-tip">点击日期查看当日业务明细</span></div>';
+    + '<span class="trend-tip">点击日期查看当日业务明细</span>'
+    + '<span class="trend-lg"><i style="background:' + c.pre + '"></i>预计上架(下)'
+    + '<i style="background:' + c.add + '"></i>当日上架(叠上)'
+    + '<i style="background:' + c.del + '"></i>下架</span></div>';
   if(!data.length){ box.innerHTML = head + '<div class="trend-empty">暂无趋势数据</div>'; return; }
-  var c = trendColors();
   var narrow = (box.clientWidth || window.innerWidth) < 520;
   var W = narrow ? 500 : 700;
   var PL = narrow ? 34 : 40, PR = narrow ? 8 : 12, PT = narrow ? 18 : 22;
@@ -3309,13 +3380,15 @@ function drawHistTrend(){
   var fsAx = narrow ? 10.5 : 11.5, fsAy = narrow ? 10.5 : 11.5;
   var maxLen = 1;
   data.forEach(function(o){
-    maxLen = Math.max(maxLen, String(trendShort(o.add)).length, String(trendShort(o.del)).length);
+    maxLen = Math.max(maxLen, String(trendShort(o.add)).length,
+                      String(trendShort(o.del)).length, String(trendShort(o.pre || 0)).length);
   });
   var fsNum = narrow ? 12 : 13;
   var numLimit = slot * 0.94 / (maxLen * 0.60);
   if(fsNum > numLimit){ fsNum = Math.max(8.5, numLimit); }
+  /* 对数刻度按「蓝底 + 绿顶」累计值取上限，保证堆叠后总高不越界 */
   var max = 1;
-  data.forEach(function(d){ max = Math.max(max, d.add, d.del); });
+  data.forEach(function(d){ max = Math.max(max, d.add + (d.pre || 0), d.del); });
   var L = Math.log(1 + max) / Math.LN10;
   if(L <= 0){ L = 1; }
   function y(v){ return base - ph * (Math.log(1 + Math.max(0, v)) / Math.LN10) / L; }
@@ -3329,16 +3402,23 @@ function drawHistTrend(){
       + '" font-size="' + fsAy + '" font-weight="600" fill="' + c.muted
       + '" text-anchor="end">' + trendShort(val) + '</text>';
   });
-  /* 每日绿红双柱：绿(左)上架、红(右)下架，与原先绿红排序一致 */
+  /* 同列堆叠：蓝色预计上架在下、绿色当日上架叠在蓝色上方（一个人站在另一个人头上），
+     红色下架独立在右半列。蓝绿色块共用 xA，保证上下严丝合缝、宽度一致。 */
   var bw = Math.max(2, Math.min(narrow ? 11 : 14, slot / 2.8));
   var gap = Math.max(1, slot * 0.06);
   var bars = "";
   data.forEach(function(d, i){
     var cc = cx(i), xA = cc - bw - gap / 2, xD = cc + gap / 2;
+    var pre = d.pre || 0;
+    if(pre > 0){
+      bars += '<rect class="tb-pre" x="' + xA.toFixed(1) + '" y="' + y(pre).toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + (base - y(pre)).toFixed(1)
+        + '" fill="' + c.pre + '"><title>' + d.day + ' 预计上架 ' + trendShort(pre) + '</title></rect>';
+    }
     if(d.add > 0){
-      bars += '<rect class="tb-add" x="' + xA.toFixed(1) + '" y="' + y(d.add).toFixed(1)
-        + '" width="' + bw.toFixed(1) + '" height="' + (base - y(d.add)).toFixed(1)
-        + '" fill="' + c.add + '"><title>' + d.day + ' 上架 ' + trendShort(d.add) + '</title></rect>';
+      bars += '<rect class="tb-add" x="' + xA.toFixed(1) + '" y="' + y(pre + d.add).toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + (y(pre) - y(pre + d.add)).toFixed(1)
+        + '" fill="' + c.add + '"><title>' + d.day + ' 当日上架 ' + trendShort(d.add) + '</title></rect>';
     }
     if(d.del > 0){
       bars += '<rect class="tb-del" x="' + xD.toFixed(1) + '" y="' + y(d.del).toFixed(1)
@@ -3361,8 +3441,10 @@ function drawHistTrend(){
     var dd = Number(o.day.slice(8, 10)), mm = Number(o.day.slice(5, 7));
     var isMonthHead = (dd === 1), isYearHead = (isMonthHead && mm === 1);
     var dl = String(dd);
+    /* 上行数字：有当日上架显示绿色值；只有未来预计上架时显示蓝色值（柱值为 1 即显示 1） */
+    var addVal = o.add > 0 ? o.add : (o.pre || 0), addCol = o.add > 0 ? c.add : c.pre;
     nums += '<text class="tn-add" x="' + xxS + '" y="' + yAdd + '" font-size="' + fsNum
-      + '" font-weight="700" fill="' + c.add + '" text-anchor="middle">' + trendShort(o.add) + '</text>';
+      + '" font-weight="700" fill="' + addCol + '" text-anchor="middle">' + trendShort(addVal) + '</text>';
     nums += '<text class="tn-del" x="' + xxS + '" y="' + yDel + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + c.del + '" text-anchor="middle">' + trendShort(o.del) + '</text>';
     nums += '<text class="ax" x="' + xxS + '" y="' + yDay + '" font-size="' + fsAx
@@ -3392,7 +3474,7 @@ function drawHistTrend(){
       + '"><title>' + o.day + ' · 点击查看当日业务明细</title></rect>';
   });
   box.innerHTML = head + '<svg viewBox="0 0 ' + W + ' ' + H
-    + '" role="img" aria-label="每日总上下线业务趋势柱状图（绿上架 / 红下架，可点击查看当日明细）">'
+    + '" role="img" aria-label="每日总上下线业务趋势柱状图（蓝预计上架在下 / 绿当日上架叠上 / 红下架，可点击查看当日明细）">'
     + grid + bars + nums + hits + '</svg>';
 }
 /* 缓存部署 / 小包落盘的声明式部分更新完成后，图表随最新历史一起重绘 */
