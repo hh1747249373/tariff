@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "82a10844",
-  "size": 514325,
+  "hash": "ae8ecc9d",
+  "size": 515411,
   "files": 49,
-  "generated_at": "2026-12-20 13:26:23",
+  "generated_at": "2026-12-20 13:38:47",
   "sites": {
     "mobile": {
       "updated": "2026-12-20 12:17:31",
@@ -46,7 +46,7 @@
     {
       "path": "data/announce.json",
       "size": 94337,
-      "hash": "09d2a362"
+      "hash": "bfa54769"
     },
     {
       "path": "data/announce/anhui.json",
@@ -38595,8 +38595,8 @@
     },
     {
       "path": "index.html",
-      "size": 339624,
-      "hash": "133eb4b2"
+      "size": 340358,
+      "hash": "d4c7d06e"
     },
     {
       "path": "line-router.js",
@@ -39266,7 +39266,7 @@
     {
       "path": "sw.js",
       "size": 19050,
-      "hash": "253e4c01"
+      "hash": "e6774ff6"
     },
     {
       "path": "template-for-polyfill.js",
