@@ -1,13 +1,12 @@
 name: Unicom Fetch & Build
 # 中国联通资费抓取（全国 + 31 省），产物提交到 lt/data
 #
-# 定时：主站（mobile-build.yml）每轮会派发一次；本站自带 2 小时 cron 兜底。
-# 以前只靠主站派发，主站轮次被平台延迟漂移到非整点后，本站数据「还不够旧」就被
-# 闸门跳过，联通连续 3 小时不更新。独立 cron + 数据年龄闸门（单轮 75 分钟，阈值取
-# 100 分钟）既保节拍，又不会两轮叠在并发组里互踩。
+# 定时：北京时间每日 0/4/8/12/16/20 六回（cron 用 UTC，8 小时偏移整除 4 小时，
+# UTC 每 4 小时整点恰好对应北京 8/12/16/20/0/4 整点，集合一致）。
+# 四站各自独立 cron 同分钟启动、并行抓取；闸门只在节拍窗口内放行，一天严格 6 回。
 on:
   schedule:
-    - cron: "15 */2 * * *"
+    - cron: "0 */4 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -42,9 +41,14 @@ jobs:
           AGE=99999
           if [ -n "$U" ]; then AGE=$(( $(date -u +%s) - $(date -u -d "$U" +%s) )) || AGE=99999; fi
           echo "线上联通数据距今 $((AGE/60)) 分钟"
-          if [ "$AGE" -lt 6000 ]; then
+          SINCE=$(( $(date -u +%s) % 14400 ))
+          echo "距最近六回节拍（北京 0/4/8/12/16/20 整点）$((SINCE/60)) 分钟"
+          if [ "${{ github.event.inputs.force }}" != "true" ] && [ "$SINCE" -gt 5400 ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
-            echo "数据仍新鲜（<100 分钟），本轮跳过"
+            echo "非六回节拍窗口，本轮跳过"
+          elif [ "$AGE" -lt 10800 ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "数据仍新鲜（<3 小时），本轮跳过"
           fi
 
       # 累积池 _pool.json 约 68MB，是跨轮对比的基线：压缩后放 Actions 缓存，
@@ -78,10 +82,13 @@ jobs:
       - name: 抓取联通资费（全国 + 31 省）
         if: steps.gate.outputs.skip != '1' || github.event.inputs.force == 'true'
         env:
-          # 95 分钟整轮硬预算：低于 workflow 110 分钟 timeout，避免被平台掐断。
+          # 95 分钟整轮硬预算（上限，小段并行后通常远用不到）；低于 110 分钟 timeout。
           # 到点后未完成板块保留旧数据，已完成板块照常提交；预算跳过不计入
           # 「大面积板块未完成」门禁，避免整轮白跑、池缓存无法保存的死循环。
           UNICOM_TOTAL_BUDGET: "5700"
+          # 繁重大任务拆小段并行：每批 3 个省份板块并发、批间顺序推进，
+          # 把 32 板块整轮耗时压到约 1/3；源站限流时可调为 1 退回顺序。
+          UNICOM_SCOPE_WORKERS: "3"
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/pipelines"

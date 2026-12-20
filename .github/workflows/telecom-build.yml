@@ -1,14 +1,11 @@
 name: Telecom Fetch & Build
 # 中国电信资费抓取（全国 + 31 省），产物提交到 dx/data
 #
-# 定时：主站（mobile-build.yml）每轮会派发一次；本站自带 2 小时 cron 兜底。
-# 原因：GitHub schedule 对本仓库延迟 0~9 小时不定，主站轮次会漂到 06:32 / 08:37
-# 这种非整点，主站 subsites 的「数据新鲜度」闸门于是整轮跳过本站，电信数据被拖到
-# 3 小时以上（2026-11-25 08:46 → 11:47 即此）。独立 cron + 先看数据年龄，既保住
-# 2 小时节拍，又不空跑。
+# 定时：北京时间每日 0/4/8/12/16/20 六回（UTC 每 4 小时整点，8 小时偏移整除 4 小时）。
+# 四站各自独立 cron 同分钟启动、并行抓取；闸门只在节拍窗口内放行，一天严格 6 回。
 on:
   schedule:
-    - cron: "5 */2 * * *"
+    - cron: "0 */4 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -45,9 +42,14 @@ jobs:
           AGE=99999
           if [ -n "$U" ]; then AGE=$(( $(date -u +%s) - $(date -u -d "$U" +%s) )) || AGE=99999; fi
           echo "线上电信数据距今 $((AGE/60)) 分钟"
-          if [ "$AGE" -lt 5400 ]; then
+          SINCE=$(( $(date -u +%s) % 14400 ))
+          echo "距最近六回节拍（北京 0/4/8/12/16/20 整点）$((SINCE/60)) 分钟"
+          if [ "${{ github.event.inputs.force }}" != "true" ] && [ "$SINCE" -gt 5400 ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
-            echo "数据仍新鲜（<90 分钟），本轮跳过"
+            echo "非六回节拍窗口，本轮跳过"
+          elif [ "$AGE" -lt 10800 ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "数据仍新鲜（<3 小时），本轮跳过"
           fi
 
       - run: pip install pycryptodome

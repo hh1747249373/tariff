@@ -47,6 +47,10 @@ jobs:
           DEADLINE=$(( $(date -u +%s) + 100 * 60 ))
           MIN_GAP=900
           LAST_DISPATCH=0
+          # 六回节拍：北京 0/4/8/12/16/20 整点 = UTC 4 小时槽边界。
+          # 非窗口内不派发任何子站抓取，5 分钟轮询只为窗口一到立即补触发。
+          SLOT=14400
+          WINDOW=5400
 
           # 统一带重试的 API 调用；错误可见，不再静默吞掉
           api() {
@@ -143,6 +147,14 @@ jobs:
           while :; do
             LEFT=$(( DEADLINE - $(date -u +%s) ))
             [ "$LEFT" -le 0 ] && break
+
+            SINCE=$(( $(date -u +%s) % SLOT ))
+            if [ "$SINCE" -gt "$WINDOW" ]; then
+              SLEEP=$(( LEFT < 300 ? LEFT : 300 ))
+              echo "=== 非六回节拍窗口（距整点 $((SINCE/60)) 分钟），睡眠 $((SLEEP/60)) 分钟 ==="
+              sleep "$SLEEP"
+              continue
+            fi
 
             STALE=""
             for op in $OPS; do

@@ -55,6 +55,9 @@ HIST_MAX_BYTES = int(os.getenv("UNICOM_HIST_MAX_BYTES") or str(3 * 1024 * 1024))
 # 整轮抓取的硬预算（秒）。必须小于 workflow 的 110 分钟 timeout，
 # 否则一个慢板块会把整轮拖到被取消，什么都提交不了。到点后保留未完成板块的旧数据。
 TOTAL_BUDGET = float(os.getenv("UNICOM_TOTAL_BUDGET") or "5100")
+# 繁重大任务的小段并行度：每批 N 个板块并发，批间顺序推进。
+# 1 = 退回顺序抓取（源站限流严重时可临时降级）。
+SCOPE_WORKERS = max(1, min(8, int(os.getenv("UNICOM_SCOPE_WORKERS") or "3")))
 
 
 def rotate_scopes(scopes, last_partial):
@@ -65,6 +68,27 @@ def rotate_scopes(scopes, last_partial):
         return scopes
     head = ["quanguo"] if "quanguo" in scopes else []
     return head + front + [s for s in scopes if s not in head and s not in front]
+
+
+def chunk_scopes(scopes, workers):
+    """把板块列表拆成每批 workers 个的小段（繁重大任务并行化）。"""
+    scopes = list(scopes or [])
+    w = max(1, int(workers))
+    return [scopes[i:i + w] for i in range(0, len(scopes), w)]
+
+
+def collect_batch(results, cur_data, partial_scopes, budget_skipped):
+    """把一个小段并行批次的结果汇总到主线程容器（无竞态），返回状态计数。"""
+    n = {"ok": 0, "partial": 0, "budget": 0}
+    for sc, status, items in results:
+        if status == "ok":
+            cur_data[sc] = items
+        elif status == "partial":
+            partial_scopes.add(sc)
+        else:
+            budget_skipped.add(sc)
+        n[status] = n.get(status, 0) + 1
+    return n
 
 
 def reject_partial(partial_scopes, budget_skipped, max_failed=None):
@@ -1262,40 +1286,69 @@ def main():
     budget_skipped = set()     # 整轮预算到点被跳过，属预期降级，保留旧数据
     cur_data = {}
     run_deadline = time.time() + TOTAL_BUDGET
-    for sc in scopes:
+
+    # 繁重大任务拆小段并行：32 个板块顺序抓取要 85~95 分钟，末尾板块每轮
+    # 都被预算掐断。每批 SCOPE_WORKERS 个板块并发（小段），批与批之间顺序推进，
+    # 既把整轮耗时压到约 1/N，又不把瞬时请求量放大到全量并发触发源站限流。
+    # 各板块只共享只读 categories/jobs，build_scope 内部状态均为局部量。
+    import concurrent.futures
+    import threading
+    _say_lock = threading.Lock()
+
+    def say(*a):
+        with _say_lock:
+            print(*a)
+
+    def fetch_one(sc):
+        """抓一个小段（单个板块），返回 (sc, status, items)。"""
         if time.time() > run_deadline:
-            print("  !! 整轮预算已用完，跳过剩余板块 %s，保留旧数据" % sc)
-            budget_skipped.add(sc)
-            continue
+            return sc, "budget", None
         prov, city, attr = jobs[sc]
-        print("=== 抓取 %s (prov=%s city=%s) ===" % (sc, prov or "-", city or "-"))
         _scope_t0 = time.time()
+        say("=== 抓取 %s (prov=%s city=%s) ===" % (sc, prov or "-", city or "-"))
         d = None
         # 单省份失败自动重试：接口偶发限流/单分类超时不应拖垮整轮全量。
         # 每省最多 3 次，仍不完整才进入 partial_scopes，避免发布半成品。
         for _attempt in range(1, 4):
             try:
-                d = build_scope(sc, prov, city, attr, deadline=run_deadline, categories=categories)
+                d = build_scope(sc, prov, city, attr, deadline=run_deadline,
+                                categories=categories)
             except Exception as _e:
-                print("  !! %s 第 %d 次抓取异常: %s" % (sc, _attempt, str(_e)[:160]))
+                say("  !! %s 第 %d 次抓取异常: %s" % (sc, _attempt, str(_e)[:160]))
                 d = {"scope": sc, "items": [], "partial": True}
             if not d.get("partial"):
                 break
-            print("  !! %s 第 %d 次抓取不完整，重试" % (sc, _attempt))
+            say("  !! %s 第 %d 次抓取不完整，重试" % (sc, _attempt))
             if time.time() > run_deadline:
                 break
             time.sleep(min(30, 5 * _attempt))
         d["timestamp"] = now
-        print("  === %s 完成，用时 %.1fs ===" % (sc, time.time() - _scope_t0))
+        say("  === %s 完成，用时 %.1fs ===" % (sc, time.time() - _scope_t0))
         if d.get("partial"):
             # 采集不完整：本轮结果不可信，保留旧数据、不参与 diff，避免假下架
-            print("  !! %s 本轮采集不完整（中途请求失败），保留旧数据、不记变化" % sc)
-            partial_scopes.add(sc)
-            continue
-        # 不再直接写入展示文件：展示数据改由累积池构建，
-        # 否则单轮采得少时会把残缺结果存成下轮基线，导致下轮凭空多出大量「新增」。
-        cur_data[sc] = d.get("items") or []
-        print("  %s 本轮采集 %d 条" % (sc, len(cur_data[sc])))
+            say("  !! %s 本轮采集不完整（中途请求失败），保留旧数据、不记变化" % sc)
+            return sc, "partial", None
+        items = d.get("items") or []
+        say("  %s 本轮采集 %d 条" % (sc, len(items)))
+        return sc, "ok", items
+
+    batches = chunk_scopes(scopes, SCOPE_WORKERS)
+    print("== 小段并行：批次大小 %d，共 %d 个板块 / %d 批 =="
+          % (SCOPE_WORKERS, len(scopes), len(batches)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=SCOPE_WORKERS) as _ex:
+        for bi, batch in enumerate(batches, 1):
+            if time.time() > run_deadline:
+                for rest in batches[bi - 1:]:
+                    for sc in rest:
+                        print("  !! 整轮预算已用完，跳过剩余板块 %s，保留旧数据" % sc)
+                        budget_skipped.add(sc)
+                break
+            say("[小段] 并行批次 %d/%d: %s" % (bi, len(batches), ",".join(batch)))
+            # ex.map 按输入顺序返回结果，汇总在主线程完成，无竞态
+            _stat = collect_batch(_ex.map(fetch_one, batch),
+                                  cur_data, partial_scopes, budget_skipped)
+            say("[小段] 批次 %d 汇总: 成功 %d / 不完整 %d / 预算跳过 %d"
+                % (bi, _stat["ok"], _stat["partial"], _stat["budget"]))
 
     # 停更修复：仅「真·采集失败」计入拒绝门槛。整轮预算到点被跳过的板块
     # 属预期降级（保留旧数据、不参与 diff），此前与真失败混在一起计数，
