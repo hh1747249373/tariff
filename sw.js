@@ -132,6 +132,17 @@ self.addEventListener('activate', function (event) {
           }));
         });
       }).catch(function () {});
+    }).then(function () {
+      /* SW 自身升级时把新框架写回导航页缓存：老用户的导航页由 cacheFirstNav
+         缓存优先返回，若不同步，页面内联 JS 会长期停在旧版本（例如趋势图
+         省份筛选不生效），刷新/重进也拿不到新逻辑。只回源这一张 HTML，
+         数据仍全部走本地缓存，不整页强刷、不清空用户已落盘的历史资产。 */
+      return caches.open(CACHE).then(function (cache) {
+        var u = new URL('./', self.location).href;
+        return fetch(u, { cache: 'no-cache' }).then(function (r) {
+          if (r && r.ok) return saveNavigation(cache, u, r);
+        }).catch(function () {});
+      }).catch(function () {});
     }).then(function () { return self.clients.claim(); })
   );
 });

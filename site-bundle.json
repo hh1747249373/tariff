@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "0d8888a6",
-  "size": 496599,
+  "hash": "a3611575",
+  "size": 498228,
   "files": 49,
-  "generated_at": "2026-12-20 01:31:43",
+  "generated_at": "2026-12-20 01:36:33",
   "sites": {
     "mobile": {
       "updated": "2026-12-20 01:08:50",
@@ -39770,8 +39770,8 @@
     },
     {
       "path": "sw.js",
-      "size": 18311,
-      "hash": "97561bee"
+      "size": 19050,
+      "hash": "695d7925"
     },
     {
       "path": "template-for-polyfill.js",
@@ -39780,8 +39780,8 @@
     },
     {
       "path": "update-client.js",
-      "size": 22774,
-      "hash": "db3ab13d"
+      "size": 24903,
+      "hash": "c6d51d99"
     },
     {
       "path": "version.json",

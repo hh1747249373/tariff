@@ -466,4 +466,50 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') run();
   });
+
+  /* ── 存量缓存页面热补丁：趋势图省份筛选 ──
+     导航页由 SW 缓存优先返回，老用户当前会话里的内联 JS 可能仍是旧版
+     （趋势图不随「全部省份/北京」切换变化）。本文件走 networkFirst，
+     因此在这里覆盖全局 trendSeries 并包装 drawHistTrend，让旧框架在当前
+     会话立即获得省份联动，无需整页刷新、不回源拉数据；新框架已内置同样
+     逻辑（检测趋势序列源码含 state.h 即跳过），不会被重复包装。 */
+  (function () {
+    if (!window.trendSeries || !window.drawHistTrend || !window.trendAddDays) return;
+    if (String(window.trendSeries).indexOf('state.h') >= 0) return;
+    window.trendSeries = function () {
+      var hist = (window.D && window.D.history) || [];
+      var prov = (window.state && state.h) || "";
+      var byDay = {}, last = "";
+      hist.forEach(function (h) {
+        var day = String(h.ts || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+        if (day > last) last = day;
+        var o = byDay[day] || (byDay[day] = { add: 0, del: 0 });
+        (h.changes || []).forEach(function (c) {
+          if (prov && c.prov !== prov) return;
+          o.add += (Number(c.added) || 0) + (Number(c.restored) || 0);
+          o.del += Number(c.removed) || 0;
+        });
+      });
+      if (!last) return [];
+      var out = [];
+      for (var i = window.TREND_DAYS - 1; i >= 0; i--) {
+        var d = window.trendAddDays(last, -i), o = byDay[d] || { add: 0, del: 0 };
+        out.push({ day: d, add: o.add, del: o.del });
+      }
+      return out;
+    };
+    var orig = window.drawHistTrend;
+    window.drawHistTrend = function () {
+      var r = orig.apply(this, arguments);
+      var hp = (window.state && state.h) || "";
+      if (!hp) return r;
+      var el = document.querySelector('#histTrend .trend-ttl');
+      if (el && el.textContent.indexOf(' · ') < 0) {
+        el.textContent += ' · ' + ((window.NAME_MAP && NAME_MAP[hp]) || hp);
+      }
+      return r;
+    };
+    try { window.drawHistTrend(); } catch (e) {}
+  })();
 })();
