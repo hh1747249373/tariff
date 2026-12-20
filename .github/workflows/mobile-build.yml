@@ -81,11 +81,14 @@ jobs:
           # 距最近节拍超过 90 分钟（平台延迟窗口）的派发一律跳过，
           # 保证一天严格 6 回；跳过时保留 scrape_start 使产物门禁判 NEW=0。
           SINCE=$(( $(date -u +%s) % 14400 ))
-          if [ "${{ github.event.inputs.force }}" != "true" ] && [ "$SINCE" -gt 5400 ]; then
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "=== force=true：忽略六回节拍窗口，强制执行全量抓取（距最近节拍 $((SINCE/60)) 分钟）==="
+          elif [ "$SINCE" -gt 5400 ]; then
             echo "非六回节拍窗口（距最近节拍 $((SINCE/60)) 分钟），本轮跳过抓取"
             exit 0
+          else
+            echo "=== 节拍校验通过：距最近北京时间 0/4/8/12/16/20 整点 $((SINCE/60)) 分钟 ==="
           fi
-          echo "=== 节拍校验通过：距最近北京时间 0/4/8/12/16/20 整点 $((SINCE/60)) 分钟 ==="
           cd pipelines/mobile
           # ── 抓取模式 ──
           # focus: 只抓 全网 + 重点两省（TRACK_PROVINCES 注入，config.py 会校验省份名）

@@ -37,6 +37,13 @@ jobs:
       - name: 新鲜度闸门（数据未过期不重复抓取）
         id: gate
         run: |
+          # force=true 是手动全量抓取入口：gate 不得输出 skip=1，否则日志宣称
+          # 「本轮跳过」而各步骤靠分散的 || force 兜底照跑，语义自相矛盾；
+          # 且任何漏写兜底的步骤都会被静默跳过，产生「半跑」的残缺轮次。
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "force=true：忽略节拍窗口与新鲜度闸门，本轮强制执行全量抓取"
+            exit 0
+          fi
           U=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/dx/data/latest.json" 2>/dev/null \
               | python3 -c "import json,sys;print(json.load(sys.stdin).get('updated',''))" 2>/dev/null || true)
           AGE=99999
@@ -44,7 +51,7 @@ jobs:
           echo "线上电信数据距今 $((AGE/60)) 分钟"
           SINCE=$(( $(date -u +%s) % 14400 ))
           echo "距最近六回节拍（北京 0/4/8/12/16/20 整点）$((SINCE/60)) 分钟"
-          if [ "${{ github.event.inputs.force }}" != "true" ] && [ "$SINCE" -gt 5400 ]; then
+          if [ "$SINCE" -gt 5400 ]; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
             echo "非六回节拍窗口，本轮跳过"
           elif [ "$AGE" -lt 10800 ]; then
