@@ -78,9 +78,10 @@ jobs:
       - name: 抓取联通资费（全国 + 31 省）
         if: steps.gate.outputs.skip != '1' || github.event.inputs.force == 'true'
         env:
-          # 85 分钟整轮硬预算：低于 workflow 110 分钟 timeout，避免被平台掐断。
-          # 到点后未完成板块保留旧数据，已完成板块照常提交。
-          UNICOM_TOTAL_BUDGET: "5100"
+          # 95 分钟整轮硬预算：低于 workflow 110 分钟 timeout，避免被平台掐断。
+          # 到点后未完成板块保留旧数据，已完成板块照常提交；预算跳过不计入
+          # 「大面积板块未完成」门禁，避免整轮白跑、池缓存无法保存的死循环。
+          UNICOM_TOTAL_BUDGET: "5700"
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/pipelines"

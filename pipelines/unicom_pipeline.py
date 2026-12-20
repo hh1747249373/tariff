@@ -55,6 +55,28 @@ HIST_MAX_BYTES = int(os.getenv("UNICOM_HIST_MAX_BYTES") or str(3 * 1024 * 1024))
 # 整轮抓取的硬预算（秒）。必须小于 workflow 的 110 分钟 timeout，
 # 否则一个慢板块会把整轮拖到被取消，什么都提交不了。到点后保留未完成板块的旧数据。
 TOTAL_BUDGET = float(os.getenv("UNICOM_TOTAL_BUDGET") or "5100")
+
+
+def rotate_scopes(scopes, last_partial):
+    """把上轮未完成的板块提到本轮前面；quanguo 恒首位，其余相对顺序不变。"""
+    scopes = list(dict.fromkeys(scopes or []))
+    front = [s for s in (last_partial or []) if s in scopes and s != "quanguo"]
+    if not front:
+        return scopes
+    head = ["quanguo"] if "quanguo" in scopes else []
+    return head + front + [s for s in scopes if s not in head and s not in front]
+
+
+def reject_partial(partial_scopes, budget_skipped, max_failed=None):
+    """仅「真·采集失败」计入整轮拒绝门槛；预算到点的降级跳过不算失败。
+
+    此前两类混在一起计数，导致预算耗尽时门禁把整轮全部否决：已完成板块不提交、
+    累积池缓存不保存，下轮又从旧池重来，形成停更死循环。
+    """
+    if max_failed is None:
+        max_failed = int(os.getenv("MAX_FAILED_SCOPES", "3") or 3)
+    return len(partial_scopes) > max_failed
+
 # 精确目录模式版本。旧版用 TariffMenuDataRetrieval 单分类随机抽样，
 # 只能拿到全量目录的一个子集，且会混入其它资费属性；升级后首次运行
 # 只重建基线，不把“补齐长期缺失的存量业务”误报成新增。
@@ -1227,13 +1249,23 @@ def main():
     # 累积池：见过的业务按稳定指纹留存，只有「从未见过/连续多轮消失」才算变化
     pool, meta = load_pool(out_dir, list(jobs.keys()))
 
-    partial_scopes = set()
+    # 上轮因预算/失败没抓到的板块本轮优先，避免固定末尾几省每轮都被跳过而长期不更新。
+    # quanguo 必须保持首位（省板块剔除全网产品依赖它），只轮转省份部分。
+    _last_partial = meta.get("_partial_last") or []
+    if isinstance(_last_partial, list) and _last_partial:
+        _front = [s for s in _last_partial if s in scopes and s != "quanguo"]
+        if _front:
+            scopes = rotate_scopes(scopes, _last_partial)
+            print("[轮转] 上轮未完成板块本轮优先:", ",".join(_front))
+
+    partial_scopes = set()     # 真·采集失败（请求异常/明细被截断），不可信
+    budget_skipped = set()     # 整轮预算到点被跳过，属预期降级，保留旧数据
     cur_data = {}
     run_deadline = time.time() + TOTAL_BUDGET
     for sc in scopes:
         if time.time() > run_deadline:
             print("  !! 整轮预算已用完，跳过剩余板块 %s，保留旧数据" % sc)
-            partial_scopes.add(sc)
+            budget_skipped.add(sc)
             continue
         prov, city, attr = jobs[sc]
         print("=== 抓取 %s (prov=%s city=%s) ===" % (sc, prov or "-", city or "-"))
@@ -1265,15 +1297,23 @@ def main():
         cur_data[sc] = d.get("items") or []
         print("  %s 本轮采集 %d 条" % (sc, len(cur_data[sc])))
 
-    # 停更修复：少数板块不完整时保留旧数据（下面 diff 已跳过 partial_scopes），
-    # 照常提交其余板块；只有大面积不完整才判定为反爬/断网并整轮拒绝。
+    # 停更修复：仅「真·采集失败」计入拒绝门槛。整轮预算到点被跳过的板块
+    # 属预期降级（保留旧数据、不参与 diff），此前与真失败混在一起计数，
+    # 导致连续多轮 4/32、8/32 触发整体否决 → 池缓存不保存 → 下轮从旧池重来
+    # → 又超时 → 又拒绝的死循环，联通整站停更近 10 小时。
     max_failed = int(os.getenv("MAX_FAILED_SCOPES", "3") or 3)
-    if len(partial_scopes) > max_failed:
+    if reject_partial(partial_scopes, budget_skipped, max_failed):
         print("::error::联通大面积板块未完成(%d/%d): %s，拒绝写入/提交半成品数据"
               % (len(partial_scopes), len(scopes), ",".join(sorted(partial_scopes))))
+        meta["_partial_last"] = sorted(partial_scopes | budget_skipped)
+        save_pool(out_dir, pool, meta)
         sys.exit(1)
+    meta["_partial_last"] = sorted(partial_scopes | budget_skipped)
+    if budget_skipped:
+        print("[warn] 联通本轮整轮预算到点，%d 个板块保留旧数据（下轮优先补抓）: %s"
+              % (len(budget_skipped), ",".join(sorted(budget_skipped))))
     if partial_scopes:
-        print("[warn] 联通本轮 %d 个板块保留旧数据（不写空数据）: %s；其余照常提交"
+        print("[warn] 联通本轮 %d 个板块采集不完整，保留旧数据（不写空数据）: %s；其余照常提交"
               % (len(partial_scopes), ",".join(sorted(partial_scopes))))
 
     # 全网产品指纹全集（上轮 ∪ 本轮 ∪ 累积池），供省板块剔除全网产品
