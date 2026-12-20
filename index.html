@@ -3301,8 +3301,9 @@ function drawHistTrend(){
   var narrow = (box.clientWidth || window.innerWidth) < 520;
   var W = narrow ? 500 : 700;
   var PL = narrow ? 34 : 40, PR = narrow ? 8 : 12, PT = narrow ? 18 : 22;
-  /* NW：日期标签上方的数字带高度（上=上架、下=下架）；DH：日期行高度（含今天小三角） */
-  var NW = narrow ? 56 : 60, DH = narrow ? 30 : 32;
+  /* NW：日期标签上方的数字带高度（上=上架、下=下架）；
+     DH：日期行高度（日期号 + 今天小三角 + 月份行 + 年份行） */
+  var NW = narrow ? 56 : 60, DH = narrow ? 56 : 60;
   var ph = narrow ? 170 : 196, H = PT + ph + NW + DH;
   var base = PT + ph, pw = W - PL - PR, slot = pw / data.length;
   var fsAx = narrow ? 10.5 : 11.5, fsAy = narrow ? 10.5 : 11.5;
@@ -3349,20 +3350,34 @@ function drawHistTrend(){
   var nums = "", todayC = trendToday();
   var yAdd = base + (narrow ? 18 : 20), yDel = base + (narrow ? 38 : 41);
   var yDay = base + NW + (narrow ? 15 : 17);
+  var yMo = yDay + (narrow ? 17 : 18), yYr = yMo + (narrow ? 14 : 15);
+  var fsMo = narrow ? 9.5 : 10.5, fsYr = narrow ? 9.5 : 10.5;
   data.forEach(function(o, i){
     var xx = cx(i), xxS = xx.toFixed(1);
-    /* 未来列可能跨年：带上两位年份，避免 2027-12-01 被误读成 12/1 */
-    var dl = o.future
-      ? (o.day.slice(2, 4) + "/" + Number(o.day.slice(5, 7)) + "/" + Number(o.day.slice(8)))
-      : o.day.slice(8);
+    /* 日期轴口径（用户指定，去除右侧 yy/m/d 粘连）：
+       ① 每列只显示当天日期号，不补前导零（1 就写 "1"，02 写 "2"）；
+       ② 只在 1 号的下方显示月份（跨月份的那一列），2 号及以后不再重复月份；
+       ③ 只在 1 月 1 日、月份的下方再显示当年年号，其余列一律只有日期号。 */
+    var dd = Number(o.day.slice(8, 10)), mm = Number(o.day.slice(5, 7));
+    var isMonthHead = (dd === 1), isYearHead = (isMonthHead && mm === 1);
+    var dl = String(dd);
     nums += '<text class="tn-add" x="' + xxS + '" y="' + yAdd + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + c.add + '" text-anchor="middle">' + trendShort(o.add) + '</text>';
     nums += '<text class="tn-del" x="' + xxS + '" y="' + yDel + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + c.del + '" text-anchor="middle">' + trendShort(o.del) + '</text>';
     nums += '<text class="ax" x="' + xxS + '" y="' + yDay + '" font-size="' + fsAx
       + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + dl + '</text>';
+    if(isMonthHead){
+      nums += '<text class="ax-mo" x="' + xxS + '" y="' + yMo + '" font-size="' + fsMo
+        + '" font-weight="600" fill="' + c.muted + '" text-anchor="middle">' + mm + '</text>';
+    }
+    if(isYearHead){
+      nums += '<text class="ax-yr" x="' + xxS + '" y="' + yYr + '" font-size="' + fsYr
+        + '" font-weight="600" fill="' + c.muted + '" text-anchor="middle">'
+        + o.day.slice(0, 4) + '</text>';
+    }
     if(!o.future && todayC.indexOf(o.day) >= 0){
-      var ty = yDay + 4, s = narrow ? 3.2 : 3.6;
+      var ty = yDay + 4, s = narrow ? 3.0 : 3.4;
       nums += '<polygon class="tn-today" points="' + (xx - s).toFixed(1) + ',' + (ty + s * 1.6).toFixed(1)
         + ' ' + (xx + s).toFixed(1) + ',' + (ty + s * 1.6).toFixed(1)
         + ' ' + xxS + ',' + ty.toFixed(1) + '" fill="' + TODAY_MARK + '"><title>今天 ' + o.day + '</title></polygon>';
