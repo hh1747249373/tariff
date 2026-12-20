@@ -17,7 +17,8 @@ from site_compact import pack_obj, unpack_obj
 from fence import confirm_removed
 from pipeline_common import (is_sampling_noise, mark_noise, has_real_change,
                              modified_details_for, filter_test_items, slim_change, diff_items, stable_business_key,
-                             is_off_expired, MISS_ROUNDS, prev_lookup, modified_snapshots, split_history)
+                             is_off_expired, MISS_ROUNDS, prev_lookup, modified_snapshots, split_history,
+                             field_diff_items, item_fields)
 
 PROG_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_API = "https://m.client.10010.com/servicequerybusiness/queryTariffNew/"
@@ -567,6 +568,23 @@ def field_snapshot(it):
     return snap
 
 
+def field_snapshot_all(it):
+    """「字段修改」弹窗用：全字段快照（顶层 + detail 全部业务字段）。
+
+    与 field_snapshot 的固定白名单不同，这里用 item_fields 展平所有字段，
+    确保任何字段的内容改动都能在「修改前 / 修改后」里看到 —— 用户明确要求
+    任何套餐或业务内容变动都要触发「字段修改」并完整加入变化历史。
+    """
+    out = {}
+    for k, v in (item_fields(it) or {}).items():
+        if v in (None, ""):
+            continue
+        if isinstance(v, str) and len(v) > 600:
+            v = v[:600] + "…"
+        out[k] = v
+    return out
+
+
 def _item_date(it, key):
     d = it.get("detail") or {}
     v = d.get(key) or it.get(key) or ""
@@ -1091,8 +1109,21 @@ def exact_scope_update(scope, cur_items, pool, prev_items=None, migrate=False):
     else:
         added = [x for k, x in cur_map.items() if k not in old_map]
         removed = [x for k, x in old_map.items() if k not in cur_map]
+    # ★ 字段修改判定（2026-12-20 修复）：完整目录精确差分此前只算
+    #   added/removed，history 里把 modified 硬编码成 0，联通站「变化历史」
+    #   因此完全没有黄色的字段修改类型。同一业务 ID 两轮都存在时逐字段
+    #   比对，任何套餐/业务内容改动都产出一条 modified 记录。
+    modified_pairs = []
+    if not migrate:
+        for k, x in cur_map.items():
+            o = old_map.get(k)
+            if o is None:
+                continue
+            diffs = field_diff_items(o, x)
+            if diffs:
+                modified_pairs.append((o, x, diffs))
     pool[scope] = {k: {"item": x, "miss": 0} for k, x in cur_map.items()}
-    return added, removed, bool(migrate)
+    return added, removed, modified_pairs, bool(migrate)
 
 
 def _flush_pool(pool, datadir, now):
@@ -1307,29 +1338,33 @@ def main():
             continue
         cur_items = filter_test_items(cur_data[sc], verbose=False)
         prev_items = (prev_data_raw.get(sc) or {}).get("items") if prev_data_raw.get(sc) else None
-        added, removed, migrated = exact_scope_update(
+        added, removed, modified_pairs, migrated = exact_scope_update(
             sc, cur_items, pool, prev_items=prev_items, migrate=catalog_migrate)
         cleared = 0
         if migrated:
             print("  %s 精确目录迁移：入池 %d 条，识别近期新增 %d 条，不记存量缺口"
                   % (sc, len(pool.get(sc) or {}), len(added)))
         else:
-            print("  %s 新增 %d / 下架 %d（池内 %d 条）"
-                  % (sc, len(added), len(removed), len(pool.get(sc) or {})))
-        if not added and not removed:
+            print("  %s 新增 %d / 下架 %d / 字段修改 %d（池内 %d 条）"
+                  % (sc, len(added), len(removed), len(modified_pairs), len(pool.get(sc) or {})))
+        if not added and not removed and not modified_pairs:
             continue
+        _mods = [p[1] for p in modified_pairs]
+        _mp = modified_pairs[:_DET_LIMIT]
         r = {
-            "added": len(added), "removed": len(removed), "modified": 0,
+            "added": len(added), "removed": len(removed), "modified": len(_mods),
             "cleared": cleared,
             "added_names": [x.get("title", "") for x in added],
             "removed_names": [x.get("title", "") for x in removed],
-            "modified_names": [],
+            "modified_names": [_title_key(x) for x in _mods],
             "added_details": dict(list({_title_key(x): field_snapshot(x) for x in added}.items())[:_DET_LIMIT]),
             "removed_details": dict(list({_title_key(x): field_snapshot(x) for x in removed}.items())[:_DET_LIMIT]),
-            "modified_details": {},
+            "modified_details": {_title_key(n): d for o, n, d in _mp},
+            "modified_before": {_title_key(n): field_snapshot_all(o) for o, n, d in _mp},
+            "modified_after": {_title_key(n): field_snapshot_all(n) for o, n, d in _mp},
             "added_list": [_brief(x) for x in added],
             "removed_list": [_brief(x) for x in removed],
-            "modified_list": [],
+            "modified_list": [_brief(x) for x in _mods[:24]],
         }
         r = slim_change(r)
         if has_real_change(r):

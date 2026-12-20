@@ -550,17 +550,14 @@ def diff_items(old_items, new_items):
     mod_before, mod_after = {}, {}
     for k in om:
         if k in nm and om[k] != nm[k]:
-            # 修正 A：同名但「方案编号」不同 → 是不同版本/不同业务，不判 modified。
-            # 方案编号是业务稳定标识。源站常把同名套餐拆成「套餐版」与「加装包版」
-            # 两个编号，且每轮抓取随机返回其一（山西 6 条：铂金会员流量版等，
-            # 在 25SX202194↔25SX202467 之间震荡），导致每轮都被判 modified，
-            # 推送反复重复粘贴。编号不同即视为不同业务，跳过。
-            if _item_plan_code(om[k]) and _item_plan_code(nm[k]) \
-               and _item_plan_code(om[k]) != _item_plan_code(nm[k]):
-                continue
-            # 修正 B：原始 dict 不等（字段顺序 / HTML / 空白等序列化差异）但
-            # 字段内容经 _norm_val 归一化后完全相同的条目，是「假修改」，
-            # 不该计入 modified。
+            # 字段内容经 _norm_val 归一化后完全相同的条目，是「假修改」
+            # （字段顺序 / HTML 标签 / 空白等序列化差异），不该计入 modified。
+            # ★ 此前这里还有一条「方案编号不同即跳过」的抑制规则，会把
+            #   「同名套餐内容调整 + 编号变更」一并吞掉：用户明确要求任何
+            #   套餐/业务内容变动都要触发「字段修改」。方案编号本身就是
+            #   业务字段，编号变化会作为一条 {field:"方案编号",from,to}
+            #   明细如实展示，故不再跳过。重复震荡由 same_change /
+            #   is_reverse_change 在记录层去重，不在判定层漏报。
             det = field_diff(om[k], nm[k])
             if not det:
                 continue   # 归一化后无任何真实字段差异 → 跳过，不误报
@@ -586,12 +583,21 @@ def diff_items(old_items, new_items):
 
 
 def _field_keys(items):
-    """取快照条目统一的字段键集合；无结构字段时返回 None。"""
+    """取快照里实际出现过「非空值」的字段键集合；无结构字段时返回 None。
+
+    mobile-build.yml 直接把 compact 编码后的 data/*.json 拷进 _prev 当基线，
+    unpack_obj 会丢弃空值字段；而本轮 snapshots/ 是原始抓取结果，条目里
+    保留了大量空字符串字段。若按「第一条目的字段键」比较，键集恒为
+    14 vs 23，_structure_upgraded 每轮恒 True —— 这正是 12-06 之后
+    「变化历史里完全没有字段修改」的根因。故只统计非空字段键。
+    """
+    keys = set()
     for it in (items or []):
         f = it.get("fields") if isinstance(it, dict) else None
         if isinstance(f, dict):
-            return tuple(sorted(f.keys()))
-    return None
+            keys.update(k for k, v in f.items()
+                        if v is not None and str(v).strip() != "")
+    return tuple(sorted(keys)) if keys else None
 
 
 def _structure_upgraded(old_items, new_items):
@@ -672,6 +678,11 @@ def clean_shell_modified_records(history):
                 continue
             mod = d.get("modified") or 0
             if mod <= 0:
+                continue
+            # ★ 只要 modified_names 有真实业务名，就说明这轮确实检出了字段改动，
+            #   绝不因明细分片暂时缺失而把计数归零（用户要求任何内容改动都要
+            #   触发「字段修改」并展示，宁可多展示也不能漏报）。
+            if d.get("modified_names"):
                 continue
             sd = shard.get(sec) if isinstance(shard.get(sec), dict) else {}
             has_detail = bool(d.get("modified_details")) or \
@@ -762,6 +773,10 @@ def is_reverse_change(a, b):
             continue
         a_add, a_rm = av.get("added", 0), av.get("removed", 0)
         b_add, b_rm = bv.get("added", 0), bv.get("removed", 0)
+        # ★ 本轮该板块若有「字段修改」，即使增删互换也不能判定为整体回弹：
+        #   字段内容是真实业务改动，抖动抑制不得把它连带吞掉。
+        if (av.get("modified", 0) or 0) > 0 or (bv.get("modified", 0) or 0) > 0:
+            continue
         # 只有存在实际增删时才判定（纯 modified 不算反向增删）
         if a_add + a_rm > 0 or b_add + b_rm > 0:
             checked += 1
@@ -1079,63 +1094,18 @@ def main():
         if old_items is None:
             rec[sec] = {"note": "baseline"}
             continue
-        # 字段结构升级检测：旧/新快照字段键集合不一致（如新增「短信」字段）时，
-        # 逐条比对会把存量条目全判成 modified——新字段在旧侧为空，属误报。
-        # 但 added/removed 以业务名为 key 求差集，与字段结构无关，是真实变化。
-        # ★ 曾因这里直接重建基线，把「全民百G礼包网龄版」5 个真新增一并吞掉，
-        #   故改为只抑制 modified，保留 added/removed。
+        # ★ 字段结构升级不再绕过字段比对（2026-12-20 修复「字段修改消失」）
+        # 旧实现：_structure_upgraded(old_items, items) 为真时改调
+        # pair_renamed_only，只做改名/改编号配对、完全不做字段比对。
+        # 而 mobile-build.yml 把 compact 编码后的 data/*.json 拷成 _prev 基线，
+        # unpack_obj 会丢弃空值字段，键集恒为 14 vs 23，该分支每轮命中，
+        # 于是 12-06 之后变化历史里「字段修改」彻底消失（modified 恒为 0）。
+        # field_diff 用 _norm_val 把 None/""/纯 HTML 标签统一归一为 ""，
+        # 结构升级新增的空字段天然不产生差异，无需专门抑制；真实内容改动
+        # 一律落到 modified，满足「任何套餐或业务内容变动都要触发」。
         if _structure_upgraded(old_items, items):
-            # 字段结构升级时只抑制「字段口径变化」造成的噪音 modified；
-            # 改名配对与新增/下架照实记录，不按日期改判。
-            _a, _r, _m, _md, _mb, _ma = pair_renamed_only(old_items, items)
-            _noise = len(_field_noise(old_items, items))
-            print(f"  [升级] 板块 {sec} 字段结构变化：抑制 {_noise} 条字段噪音 modified，"
-                  f"保留改名 {len(_m)} / 新增 {len(_a)} / 下架 {len(_r)}")
-            _fresh, _back = split_added_by_launch(_a, now)
-            if _fresh or _back or _r or _m:
-                has_change = True
-                rec[sec] = {
-                    "added": len(_fresh),
-                    "removed": len(_r),
-                    "modified": len(_m),
-                    "restored": len(_back),
-                    "added_names": [name_of(x) for x in _fresh],
-                    "removed_names": [name_of(x) for x in _r],
-                    "modified_names": [name_of(x) for x in _m],
-                    "restored_names": [name_of(x) for x in _back],
-                    "note": "structure_upgraded",
-                }
-                if _fresh:
-                    rec[sec]["added_details"] = {
-                        name_of(x): clean_fields(x.get("fields") or {}) for x in _fresh
-                    }
-                    rec[sec]["added_dates"] = {
-                        name_of(x): _parse_ymd((x.get("fields") or {}).get("上线日期"))
-                        for x in _fresh
-                    }
-                if _back:
-                    rec[sec]["restored_details"] = {
-                        name_of(x): clean_fields(x.get("fields") or {}) for x in _back
-                    }
-                    rec[sec]["restored_dates"] = {
-                        name_of(x): _parse_ymd((x.get("fields") or {}).get("上线日期"))
-                        for x in _back
-                    }
-                if _r:
-                    rec[sec]["removed_details"] = {
-                        name_of(x): clean_fields(x.get("fields") or {}) for x in _r
-                    }
-                    rec[sec]["removed_dates"] = {
-                        name_of(x): _parse_ymd((x.get("fields") or {}).get("下线日期"))
-                        for x in _r
-                    }
-                if _m:
-                    rec[sec]["modified_details"] = _md
-                    rec[sec]["modified_before"] = _mb
-                    rec[sec]["modified_after"] = _ma
-            else:
-                rec[sec] = {"note": "baseline"}
-            continue
+            print(f"  [字段口径] 板块 {sec} 非空字段键集有变化，"
+                  f"仍按全字段比对（空值字段自动忽略，不漏报真实修改）")
         added, removed, modified, modified_details, mod_before, mod_after = diff_items(old_items, items)
         # 按业务真实上线日期拆分：上线日期早于本轮窗口的条目 = 本地以前缺、现在补到的
         # 存量业务，记「补录(restored)」而不是「新增」；只有真正新上线的才算新增。
@@ -1182,8 +1152,10 @@ def main():
             # names 已全量展示，details 保留合理上限即可（默认 500，可用环境变量覆盖）。
             MDET_LIMIT = int(os.getenv("MODIFIED_DETAILS_LIMIT") or "500")
             rec[sec]["modified_details"] = dict(list(modified_details.items())[:MDET_LIMIT])
-            # 修改前后完整字段快照（供前端并排对比），同样限量防止膨胀
-            MSNAP_LIMIT = int(os.getenv("MODIFIED_SNAPSHOT_LIMIT") or "60")
+            # 修改前后完整字段快照（供前端并排对比）。此前上限 60 会让
+            # 批量调价时大部分业务只能看到逐字段差异、看不到完整内容，
+            # 与「任何内容改动都完整加入变化历史」的要求不符，放宽到 300。
+            MSNAP_LIMIT = int(os.getenv("MODIFIED_SNAPSHOT_LIMIT") or "300")
             rec[sec]["modified_before"] = {
                 k: clean_fields(v) for k, v in list(mod_before.items())[:MSNAP_LIMIT]
             }
@@ -1209,7 +1181,15 @@ def main():
         print("  !! 检测到与上一条反向的抖动变化（基线回弹），本轮不记录")
         has_change = False
 
-    if has_change and not (history and same_change(history[-1], rec)):
+    _dup = bool(history and same_change(history[-1], rec))
+    if _dup and any(isinstance(v, dict) and v.get("modified_details")
+                    for k, v in rec.items() if k != "ts"):
+        # same_change 只看计数与业务名，历史摘要里没有字段级明细：
+        # 若上一轮是 A→B、本轮是 B→A，名称相同但内容确实变了，旧逻辑会
+        # 误判成「等效变更」而漏记。带明细的新记录一律照常写入，确保
+        # 任何套餐/业务内容变动都进入变化历史。
+        _dup = False
+    if has_change and not _dup:
         history.append(rec)
     # history.json 只写摘要，详情拆到 data/hist/<ts>.json 按需加载。
     # 原来单文件 15MB，前端一次性下载 + 解析导致「变化历史」打开卡十几分钟。

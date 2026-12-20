@@ -61,6 +61,11 @@ def filter_test_items(items: list, verbose: bool = True) -> list:
 # （联通 history.json 曾达 42MB，前端需一次性全量下载）。
 HIST_DETAIL_LIMIT = int(os.getenv("HIST_DETAIL_LIMIT") or "60")
 HIST_NAME_LIMIT = int(os.getenv("HIST_NAME_LIMIT") or "30")
+# 「字段修改」是用户重点关注的黄色类型：名称列表与逐字段明细给独立、
+# 更宽松的上限，避免一次批量调价时只展示前 30 条、看起来像漏报。
+# 明细在分片里、名称在摘要里，两者都不再被通用限额截断。
+MOD_NAME_LIMIT = int(os.getenv("MODIFIED_NAME_LIMIT") or "300")
+MOD_DETAIL_LIMIT = int(os.getenv("MODIFIED_DETAIL_LIMIT") or "300")
 # *_list 是联通/广电保存的「精简详情对象数组」，每个元素含 serviceContent 等长文本。
 # 一个板块曾存到 1164 个元素（约 0.4MB），是 history 膨胀的真正元凶
 # —— 首版只限制了 _names/_details，漏掉 _list 导致压缩几乎无效（42MB→26MB）。
@@ -105,18 +110,23 @@ def _slim_block(d: dict) -> dict:
     out = {}
     trunc = {}
     for k, v in d.items():
-        if k.endswith("_names") and isinstance(v, list) and len(v) > HIST_NAME_LIMIT:
-            out[k] = v[:HIST_NAME_LIMIT]
-            trunc[k] = len(v)
+        if k.endswith("_names") and isinstance(v, list):
+            cap = MOD_NAME_LIMIT if k == "modified_names" else HIST_NAME_LIMIT
+            if len(v) > cap:
+                out[k] = v[:cap]
+                trunc[k] = len(v)
+            else:
+                out[k] = v
         elif k.endswith("_details") and isinstance(v, dict):
-            keys = list(v.keys())[:HIST_DETAIL_LIMIT]
+            cap = MOD_DETAIL_LIMIT if k == "modified_details" else HIST_DETAIL_LIMIT
+            keys = list(v.keys())[:cap]
             out[k] = {kk: _clip_detail(v[kk]) for kk in keys}
-            if len(v) > HIST_DETAIL_LIMIT:
+            if len(v) > cap:
                 trunc[k] = len(v)
         elif k in ("modified_before", "modified_after") and isinstance(v, dict):
-            keys = list(v.keys())[:HIST_DETAIL_LIMIT]
+            keys = list(v.keys())[:MOD_DETAIL_LIMIT]
             out[k] = {kk: _clip_detail(v[kk]) for kk in keys}
-            if len(v) > HIST_DETAIL_LIMIT:
+            if len(v) > MOD_DETAIL_LIMIT:
                 trunc[k] = len(v)
         elif k.endswith("_list") and isinstance(v, list):
             kept = v[:HIST_LIST_LIMIT]
@@ -351,18 +361,32 @@ def preserve_missing(prev_items, cur_items, today=None, miss_state=None):
     return merged, kept, expired
 
 
+# 顶层非业务字段：采集/内部标识，值变化不代表套餐或业务内容改动。
+_TOP_SKIP_FIELDS = {"id", "source_id", "timestamp", "responseContent", "data", "detail"}
+
+
 def item_fields(it):
-    """把一个条目展平为 {字段名: 值}（顶层字段 + detail 内部字段）。"""
+    """把一个条目展平为 {字段名: 值}（顶层业务字段 + detail 全部字段）。
+
+    ★ 2026-12-20 强化：旧版只固定取 title/fee/firstLevel/secondLevel 四个
+      顶层键，顶层其它业务字段（如联通的 reportNo）改动会被完全忽略，
+      表现为「套餐内容明明改了，变化历史里却没有字段修改」。改为纳入除
+      内部标识外的所有顶层键，保证任何套餐/业务内容变动都触发字段修改。
+    """
     d = it.get("detail") or {}
     out = {}
-    for k in ("title", "fee", "firstLevel", "secondLevel"):
-        v = it.get(k)
-        if v not in (None, ""):
-            out[k] = v
+    for k, v in (it or {}).items():
+        if k in _TOP_SKIP_FIELDS or v in (None, ""):
+            continue
+        out[k] = v
     for k, v in d.items():
         if k in _SKIP_FIELDS:
             continue
-        out[k] = v
+        # 顶层与 detail 同名字段（如联通的 reportNo）不能互相覆盖，
+        # 否则任一侧的内容改动都会被另一侧遮蔽、检不出字段修改。
+        # 正常数据两侧一致时仍用原字段名，不引入额外键。
+        key = k if (k not in out or out[k] == v) else ("detail." + k)
+        out[key] = v
     return out
 
 
