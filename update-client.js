@@ -544,9 +544,11 @@
   })();
   /* 趋势图柱状图改版热补丁：老缓存导航页的内联框架仍是带面积渐变的折线图，
      这里覆盖 drawHistTrend 为纯色柱状图实现，当前会话立即生效、不回源拉数据；
-     新框架已内置同样实现（源码含 __TREND_V7 标记）则跳过。 */
+     新框架已内置同代或更新实现（源码含 __TREND_Vn 标记）则跳过。
+     此前只认 __TREND_V7，导致 v8/v9/v10 内置实现被这段 v7 热补丁反向覆盖：
+     预计上架蓝柱、今天标记、点击当日明细二级页全部消失，且只显示绿红旧柱。 */
   (function () {
-    if (!window.drawHistTrend || String(window.drawHistTrend).indexOf('__TREND_V7') >= 0) return;
+    if (!window.drawHistTrend || String(window.drawHistTrend).indexOf('__TREND_V') >= 0) return;
     var __barDraw = function(){
   /* __TREND_V7：无图例、日期只显示日、纯色柱状图 */
   var box = document.getElementById("histTrend");
