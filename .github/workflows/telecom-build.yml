@@ -64,12 +64,18 @@ jobs:
 
       - name: 抓取电信资费（全国 + 31 省）
         if: steps.gate.outputs.skip != '1' || github.event.inputs.force == 'true'
+        env:
+          # 与联通站同一套小段并行：每批 3 个省份板块并发、批间顺序推进，
+          # 把整轮耗时压到约 1/3；源站限流时可调为 1 退回顺序。
+          TELECOM_SCOPE_WORKERS: "3"
+          # 90 分钟整轮硬预算，低于 180 分钟 timeout；到点后未完成板块保留旧数据。
+          TELECOM_TOTAL_BUDGET: "5400"
         run: |
           set -e
-          set -o pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           # prev 与 out 同目录：管线在抓取前已把上一版全部读入内存
-          python3 -u telecom_pipeline.py --prev-dir ../dx/data --out-dir ../dx/data 2>&1 | tail -120
+          # 不再接 tail：tail 会缓冲输出，卡住时看不到任何小段并行进度。
+          python3 -u telecom_pipeline.py --prev-dir ../dx/data --out-dir ../dx/data 2>&1
           python3 -c "import json;d=json.load(open('../dx/data/latest.json',encoding='utf-8'));print('[电信] updated =',d.get('updated'),'| 板块 =',len(d.get('sections',[])))"
 
       - name: 提交

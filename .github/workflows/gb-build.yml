@@ -60,11 +60,16 @@ jobs:
 
       - name: 抓取广电资费（全国 + 31 省 + 深圳）
         if: steps.gate.outputs.skip != '1' || github.event.inputs.force == 'true'
+        env:
+          # 与联通站同一套小段并行：每批 3 个地区板块并发、批间顺序推进。
+          GB_SCOPE_WORKERS: "3"
+          # 70 分钟整轮硬预算，低于 120 分钟 timeout；到点后未完成板块保留旧数据。
+          GB_TOTAL_BUDGET: "4200"
         run: |
           set -e
-          set -o pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
-          python3 -u gb_pipeline.py --prev-dir ../gd/data --out-dir ../gd/data 2>&1 | tail -120
+          # 不再接 tail：tail 会缓冲输出，卡住时看不到任何小段并行进度。
+          python3 -u gb_pipeline.py --prev-dir ../gd/data --out-dir ../gd/data 2>&1
           python3 -c "import json;d=json.load(open('../gd/data/latest.json',encoding='utf-8'));print('[广电] updated =',d.get('updated'),'| 板块 =',len(d.get('sections',[])))"
 
       - name: 提交

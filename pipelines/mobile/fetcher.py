@@ -12,6 +12,12 @@
 import concurrent.futures
 import json
 import os
+import sys as _sys
+# 公共执行器位于 pipelines/（main.py 从 pipelines/mobile 启动，需显式加入路径）
+_PIPELINES_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PIPELINES_DIR not in _sys.path:
+    _sys.path.insert(0, _PIPELINES_DIR)
+from parallel_common import chunk_scopes
 import random
 import re
 import socket
@@ -707,50 +713,36 @@ def fetch_all() -> dict:
         _DEADLINE_AT = 0.0
         return result
 
-    # 31 省 + 全网按板块并行：每省内部仍是 FETCH_WORKERS 个分类并发。
-    # 31 省串行在 Actions 上会逼近 70 分钟闸门，并行后通常 15~25 分钟。
-    print(f"[fetch] 板块并行度={PROVINCE_WORKERS}，分类并发度={FETCH_WORKERS}")
+    # 31 省 + 全网按「小段并行」：每批 PROVINCE_WORKERS 个板块并发，批间顺序推进，
+    # 每省内部仍是 FETCH_WORKERS 个分类并发。与联通站同一范式：不再一次性把
+    # 32 个 future 全提交后靠 as_completed 等待（硬截止时运行中的 future 无法取消，
+    # shutdown(wait=False) 会留下残留线程），改为 ex.map 有序汇总、批次间降温。
+    print(f"[fetch] 小段并行：批次大小={PROVINCE_WORKERS}，分类并发度={FETCH_WORKERS}")
+    batches = chunk_scopes(SECTIONS, PROVINCE_WORKERS)
     ex = concurrent.futures.ThreadPoolExecutor(max_workers=PROVINCE_WORKERS)
-    futs = {ex.submit(one, sec): sec for sec in SECTIONS}
-    remaining = set(futs)
     try:
-        # 硬截止感知收口：此前 as_completed 会一直等到全部 32 个板块结束，
-        # 源站变慢时整轮被 CI 70 分钟闸门强杀，已抓到的快照也来不及写盘提交，
-        # 造成「连续数轮失败 → 线上数据九小时不更新」。现在到达 deadline 立即
-        # 取消未完成任务并返回已抓结果，未完成的板块交给下游保留旧快照。
-        while remaining:
-            if _DEADLINE_AT:
-                left = _DEADLINE_AT - time.time()
-                if left <= 0:
-                    break
-                timeout = max(1.0, min(30.0, left))
-            else:
-                timeout = 30.0
-            done, remaining = concurrent.futures.wait(
-                remaining, timeout=timeout,
-                return_when=concurrent.futures.FIRST_COMPLETED)
-            for fut in done:
-                sec = futs[fut]
+        for bi, batch in enumerate(batches, 1):
+            if _DEADLINE_AT and time.time() >= _DEADLINE_AT:
+                print(f"[fetch] 整轮硬截止收口：跳过剩余 {len(batches) - bi + 1} 批")
+                break
+            print(f"[fetch] [小段] 并行批次 {bi}/{len(batches)}: {','.join(batch)}")
+            # ex.map 按输入顺序返回结果，汇总在主线程完成，无竞态
+            for s, d in ex.map(one, batch):
+                result[s] = d
+                print(f"[fetch] 板块 {s} 抓取 {len(d.get('items') or [])} 条")
+            if bi < len(batches):
                 try:
-                    s, d = fut.result()
-                    result[s] = d
-                    print(f"[fetch] 板块 {s} 抓取 {len(d.get('items') or [])} 条")
-                except Exception as e:
-                    print(f"[fetch] 板块 {sec} 失败: {repr(e)[:160]}")
-                    result[sec] = _pack(sec, [], [str(e)], fallback_cats,
-                                        categories_total=len(fallback_cats))
-        if remaining:
-            print(f"[fetch] 整轮硬截止收口：取消 {len(remaining)} 个未完成板块")
-            for fut in remaining:
-                fut.cancel()
-        for sec in SECTIONS:
-            if sec not in result:
-                result[sec] = _pack(sec, [], ["整轮硬截止收口，本板块未抓完"],
-                                    fallback_cats, categories_total=len(fallback_cats))
+                    _deadline_sleep(SECTION_INTERVAL)
+                except TimeoutError:
+                    break
     finally:
-        ex.shutdown(wait=False, cancel_futures=True)
-    # 保持 deadline 为「已到期」而非清零：残留线程与下游定点重抓都不会再
-    # 发起新的网络请求，进程在数秒内收尾，把时间留给构建与提交步骤。
+        ex.shutdown(wait=True, cancel_futures=False)
+    for sec in SECTIONS:
+        if sec not in result:
+            result[sec] = _pack(sec, [], ["整轮硬截止收口，本板块未抓完"],
+                                fallback_cats, categories_total=len(fallback_cats))
+    # 保持 deadline 为「已到期」而非清零：残留逻辑与下游定点重抓不会再发起
+    # 新的网络请求，进程在数秒内收尾，把时间留给构建与提交步骤。
     return result
 
 
