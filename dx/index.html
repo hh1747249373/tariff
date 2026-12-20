@@ -2937,8 +2937,10 @@ function drawHistTrend(){
     var dd = Number(o.day.slice(8, 10)), mm = Number(o.day.slice(5, 7));
     var isMonthHead = (dd === 1), isYearHead = (isMonthHead && mm === 1);
     var dl = String(dd);
-    /* 上行数字：有当日上架显示绿色值；只有未来预计上架时显示蓝色值（柱值为 1 即显示 1） */
-    var addVal = o.add > 0 ? o.add : (o.pre || 0), addCol = o.add > 0 ? c.add : c.pre;
+    /* 上行数字：有当日上架显示绿色值；只有预计上架时显示蓝色值（柱值为 1 即显示 1）；
+       两者皆无时用中性色显示 0，避免把「无数据」误染成预计上架蓝，保持图例口径纯净。 */
+    var addVal = o.add > 0 ? o.add : (o.pre || 0);
+    var addCol = o.add > 0 ? c.add : (o.pre > 0 ? c.pre : c.muted);
     nums += '<text class="tn-add" x="' + xxS + '" y="' + yAdd + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + addCol + '" text-anchor="middle">' + trendShort(addVal) + '</text>';
     nums += '<text class="tn-del" x="' + xxS + '" y="' + yDel + '" font-size="' + fsNum
