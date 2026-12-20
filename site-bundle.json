@@ -1,25 +1,25 @@
 {
   "file": "site-bundle.zip",
-  "hash": "1e8916b9",
-  "size": 499061,
+  "hash": "b13cfd7f",
+  "size": 490946,
   "files": 49,
-  "generated_at": "2026-12-20 02:10:00",
+  "generated_at": "2026-12-20 02:37:51",
   "sites": {
     "mobile": {
       "updated": "2026-12-20 01:08:50",
-      "files": 7432
+      "files": 7401
     },
     "unicom": {
       "updated": "2026-12-19 23:06:13",
-      "files": 140
+      "files": 125
     },
     "telecom": {
       "updated": "2026-12-20 01:08:00",
-      "files": 209
+      "files": 179
     },
     "gb": {
       "updated": "2026-12-20 00:58:53",
-      "files": 157
+      "files": 123
     }
   },
   "contents": [
@@ -37004,169 +37004,14 @@
       "hash": "d18d77a6"
     },
     {
-      "path": "data/updates/20261217014933.json.gz",
-      "size": 8612510,
-      "hash": "9512d94a"
-    },
-    {
-      "path": "data/updates/20261217042045.json.gz",
-      "size": 9282898,
-      "hash": "39dbca4d"
-    },
-    {
-      "path": "data/updates/20261217062958.json.gz",
-      "size": 7093928,
-      "hash": "792fcead"
-    },
-    {
-      "path": "data/updates/20261217082706.json.gz",
-      "size": 9504032,
-      "hash": "448f4bf2"
-    },
-    {
-      "path": "data/updates/20261217103731.json.gz",
-      "size": 9597309,
-      "hash": "723afc1e"
-    },
-    {
-      "path": "data/updates/20261217130304.json.gz",
-      "size": 9459747,
-      "hash": "501153ab"
-    },
-    {
-      "path": "data/updates/20261217151728.json.gz",
-      "size": 9457346,
-      "hash": "e8d8b516"
-    },
-    {
-      "path": "data/updates/20261217163749.json.gz",
-      "size": 9214353,
-      "hash": "aba80e97"
-    },
-    {
-      "path": "data/updates/20261217185417.json.gz",
-      "size": 9293264,
-      "hash": "4b5b232f"
-    },
-    {
-      "path": "data/updates/20261217210015.json.gz",
-      "size": 9265400,
-      "hash": "e5119e31"
-    },
-    {
-      "path": "data/updates/20261217221656.json.gz",
-      "size": 6374724,
-      "hash": "59a76674"
-    },
-    {
-      "path": "data/updates/20261217230823.json.gz",
-      "size": 6899517,
-      "hash": "02e74f66"
-    },
-    {
-      "path": "data/updates/20261218014307.json.gz",
-      "size": 9049761,
-      "hash": "0bedbd10"
-    },
-    {
-      "path": "data/updates/20261218041200.json.gz",
-      "size": 9467992,
-      "hash": "b955b875"
-    },
-    {
-      "path": "data/updates/20261218063251.json.gz",
-      "size": 7171445,
-      "hash": "14db5b31"
-    },
-    {
-      "path": "data/updates/20261218081949.json.gz",
-      "size": 9310691,
-      "hash": "00f55bc8"
-    },
-    {
-      "path": "data/updates/20261218183259.json.gz",
-      "size": 9504118,
-      "hash": "9baef900"
-    },
-    {
-      "path": "data/updates/20261218200400.json.gz",
-      "size": 9475534,
-      "hash": "0ebeee88"
-    },
-    {
-      "path": "data/updates/20261218214708.json.gz",
-      "size": 8740855,
-      "hash": "77f9032f"
-    },
-    {
-      "path": "data/updates/20261218230204.json.gz",
-      "size": 5939976,
-      "hash": "f2f182bc"
-    },
-    {
-      "path": "data/updates/20261219012735.json.gz",
-      "size": 8496437,
-      "hash": "aff0b159"
-    },
-    {
-      "path": "data/updates/20261219033843.json.gz",
-      "size": 8777558,
-      "hash": "c2f1db11"
-    },
-    {
-      "path": "data/updates/20261219054757.json.gz",
-      "size": 9456753,
-      "hash": "278d8c4f"
-    },
-    {
-      "path": "data/updates/20261219075317.json.gz",
-      "size": 6965171,
-      "hash": "91cd8e00"
-    },
-    {
-      "path": "data/updates/20261219101436.json.gz",
-      "size": 7625187,
-      "hash": "96fde60b"
-    },
-    {
-      "path": "data/updates/20261219122600.json.gz",
-      "size": 9475371,
-      "hash": "721827a3"
-    },
-    {
-      "path": "data/updates/20261219142350.json.gz",
-      "size": 9469905,
-      "hash": "dbe78bcd"
-    },
-    {
-      "path": "data/updates/20261219163118.json.gz",
-      "size": 7470950,
-      "hash": "eac601b6"
-    },
-    {
-      "path": "data/updates/20261219182721.json.gz",
-      "size": 9328772,
-      "hash": "3fdd0088"
-    },
-    {
-      "path": "data/updates/20261219202959.json.gz",
-      "size": 7759371,
-      "hash": "d4101b54"
-    },
-    {
-      "path": "data/updates/20261219223211.json.gz",
-      "size": 6231067,
-      "hash": "00d14c1f"
-    },
-    {
-      "path": "data/updates/20261220010850.json.gz",
-      "size": 8596976,
-      "hash": "df47d9a1"
+      "path": "data/updates/day-20261220.json.gz",
+      "size": 30606,
+      "hash": "d975c595"
     },
     {
       "path": "data/updates/manifest.json",
-      "size": 603875,
-      "hash": "2207f781"
+      "size": 359,
+      "hash": "2a0fc516"
     },
     {
       "path": "data/xinjiang.json",
@@ -38054,164 +37899,14 @@
       "hash": "7bbc5ddb"
     },
     {
-      "path": "dx/data/updates/20261217011827.json.gz",
-      "size": 2528800,
-      "hash": "9539f3a6"
-    },
-    {
-      "path": "dx/data/updates/20261217041111.json.gz",
-      "size": 2538064,
-      "hash": "10137826"
-    },
-    {
-      "path": "dx/data/updates/20261217062314.json.gz",
-      "size": 2570917,
-      "hash": "656e7d8c"
-    },
-    {
-      "path": "dx/data/updates/20261217084034.json.gz",
-      "size": 2732092,
-      "hash": "bac0d609"
-    },
-    {
-      "path": "dx/data/updates/20261217112931.json.gz",
-      "size": 2574207,
-      "hash": "b53785c8"
-    },
-    {
-      "path": "dx/data/updates/20261217144850.json.gz",
-      "size": 2467823,
-      "hash": "a89c8d40"
-    },
-    {
-      "path": "dx/data/updates/20261217193827.json.gz",
-      "size": 2454305,
-      "hash": "cb89a5fc"
-    },
-    {
-      "path": "dx/data/updates/20261217220437.json.gz",
-      "size": 2521799,
-      "hash": "f9cf0b23"
-    },
-    {
-      "path": "dx/data/updates/20261218011007.json.gz",
-      "size": 2310729,
-      "hash": "1d8331ed"
-    },
-    {
-      "path": "dx/data/updates/20261218040830.json.gz",
-      "size": 2586202,
-      "hash": "edb4e5ca"
-    },
-    {
-      "path": "dx/data/updates/20261218061638.json.gz",
-      "size": 2647248,
-      "hash": "fa8d9de1"
-    },
-    {
-      "path": "dx/data/updates/20261218081310.json.gz",
-      "size": 2806456,
-      "hash": "ea054c62"
-    },
-    {
-      "path": "dx/data/updates/20261218102628.json.gz",
-      "size": 2588604,
-      "hash": "d7e5ea87"
-    },
-    {
-      "path": "dx/data/updates/20261218123344.json.gz",
-      "size": 2520500,
-      "hash": "dffbbf7c"
-    },
-    {
-      "path": "dx/data/updates/20261218150723.json.gz",
-      "size": 2344616,
-      "hash": "472c5f4f"
-    },
-    {
-      "path": "dx/data/updates/20261218182927.json.gz",
-      "size": 2455692,
-      "hash": "9eefa0e5"
-    },
-    {
-      "path": "dx/data/updates/20261218200144.json.gz",
-      "size": 2398858,
-      "hash": "7cd9c43b"
-    },
-    {
-      "path": "dx/data/updates/20261218212644.json.gz",
-      "size": 2478044,
-      "hash": "8c045025"
-    },
-    {
-      "path": "dx/data/updates/20261218225329.json.gz",
-      "size": 2646929,
-      "hash": "b7be87f6"
-    },
-    {
-      "path": "dx/data/updates/20261219010343.json.gz",
-      "size": 2580737,
-      "hash": "eb56bb3d"
-    },
-    {
-      "path": "dx/data/updates/20261219032958.json.gz",
-      "size": 2510658,
-      "hash": "23f37fba"
-    },
-    {
-      "path": "dx/data/updates/20261219054408.json.gz",
-      "size": 2732083,
-      "hash": "201d905f"
-    },
-    {
-      "path": "dx/data/updates/20261219075013.json.gz",
-      "size": 2435671,
-      "hash": "d2d9e3be"
-    },
-    {
-      "path": "dx/data/updates/20261219101028.json.gz",
-      "size": 2682611,
-      "hash": "db8ec445"
-    },
-    {
-      "path": "dx/data/updates/20261219121840.json.gz",
-      "size": 2391393,
-      "hash": "6823c35e"
-    },
-    {
-      "path": "dx/data/updates/20261219141721.json.gz",
-      "size": 2419972,
-      "hash": "482e6c8c"
-    },
-    {
-      "path": "dx/data/updates/20261219163025.json.gz",
-      "size": 2428173,
-      "hash": "3c02283b"
-    },
-    {
-      "path": "dx/data/updates/20261219182829.json.gz",
-      "size": 2500953,
-      "hash": "0c32cf0f"
-    },
-    {
-      "path": "dx/data/updates/20261219203007.json.gz",
-      "size": 2605176,
-      "hash": "fea8a93d"
-    },
-    {
-      "path": "dx/data/updates/20261219222551.json.gz",
-      "size": 2307523,
-      "hash": "adedf0f3"
-    },
-    {
-      "path": "dx/data/updates/20261220010800.json.gz",
-      "size": 2727281,
-      "hash": "380de5df"
+      "path": "dx/data/updates/day-20261220.json.gz",
+      "size": 1554,
+      "hash": "b5165c33"
     },
     {
       "path": "dx/data/updates/manifest.json",
-      "size": 24985,
-      "hash": "09ed1d1a"
+      "size": 332,
+      "hash": "732a8e0f"
     },
     {
       "path": "dx/data/xinjiang.json",
@@ -38824,184 +38519,14 @@
       "hash": "6d24354e"
     },
     {
-      "path": "gd/data/updates/20261217010919.json.gz",
-      "size": 26489,
-      "hash": "37d2d746"
-    },
-    {
-      "path": "gd/data/updates/20261217040736.json.gz",
-      "size": 30528,
-      "hash": "641768e5"
-    },
-    {
-      "path": "gd/data/updates/20261217061451.json.gz",
-      "size": 1343,
-      "hash": "6ec3e587"
-    },
-    {
-      "path": "gd/data/updates/20261217081532.json.gz",
-      "size": 15742,
-      "hash": "4c4c61d2"
-    },
-    {
-      "path": "gd/data/updates/20261217101926.json.gz",
-      "size": 15963,
-      "hash": "780975e8"
-    },
-    {
-      "path": "gd/data/updates/20261217124130.json.gz",
-      "size": 28840,
-      "hash": "9b531167"
-    },
-    {
-      "path": "gd/data/updates/20261217145533.json.gz",
-      "size": 14021,
-      "hash": "c536487f"
-    },
-    {
-      "path": "gd/data/updates/20261217163900.json.gz",
-      "size": 1345,
-      "hash": "90b0bc0f"
-    },
-    {
-      "path": "gd/data/updates/20261217183546.json.gz",
-      "size": 1345,
-      "hash": "3ad42df5"
-    },
-    {
-      "path": "gd/data/updates/20261217203619.json.gz",
-      "size": 1345,
-      "hash": "f8b96b86"
-    },
-    {
-      "path": "gd/data/updates/20261217225233.json.gz",
-      "size": 1346,
-      "hash": "e741b884"
-    },
-    {
-      "path": "gd/data/updates/20261218010623.json.gz",
-      "size": 1348,
-      "hash": "0236afc1"
-    },
-    {
-      "path": "gd/data/updates/20261218040422.json.gz",
-      "size": 34931,
-      "hash": "6aa44fca"
-    },
-    {
-      "path": "gd/data/updates/20261218061005.json.gz",
-      "size": 17409,
-      "hash": "20b60413"
-    },
-    {
-      "path": "gd/data/updates/20261218075725.json.gz",
-      "size": 14852,
-      "hash": "f23a2276"
-    },
-    {
-      "path": "gd/data/updates/20261218101220.json.gz",
-      "size": 1341,
-      "hash": "54285d01"
-    },
-    {
-      "path": "gd/data/updates/20261218122144.json.gz",
-      "size": 1338,
-      "hash": "4b7d00aa"
-    },
-    {
-      "path": "gd/data/updates/20261218141612.json.gz",
-      "size": 1339,
-      "hash": "a6de6f0f"
-    },
-    {
-      "path": "gd/data/updates/20261218162354.json.gz",
-      "size": 1338,
-      "hash": "f937383a"
-    },
-    {
-      "path": "gd/data/updates/20261218181244.json.gz",
-      "size": 1340,
-      "hash": "af59ec55"
-    },
-    {
-      "path": "gd/data/updates/20261218195215.json.gz",
-      "size": 1340,
-      "hash": "dff0b579"
-    },
-    {
-      "path": "gd/data/updates/20261218211725.json.gz",
-      "size": 1340,
-      "hash": "9426b38c"
-    },
-    {
-      "path": "gd/data/updates/20261218224335.json.gz",
-      "size": 1340,
-      "hash": "495d4266"
-    },
-    {
-      "path": "gd/data/updates/20261219005427.json.gz",
-      "size": 1340,
-      "hash": "f48e893c"
-    },
-    {
-      "path": "gd/data/updates/20261219032002.json.gz",
-      "size": 1341,
-      "hash": "f5ed1903"
-    },
-    {
-      "path": "gd/data/updates/20261219054149.json.gz",
-      "size": 1340,
-      "hash": "c02088b7"
-    },
-    {
-      "path": "gd/data/updates/20261219074003.json.gz",
-      "size": 1339,
-      "hash": "f464882b"
-    },
-    {
-      "path": "gd/data/updates/20261219095813.json.gz",
-      "size": 1340,
-      "hash": "8e240ddc"
-    },
-    {
-      "path": "gd/data/updates/20261219120829.json.gz",
-      "size": 1340,
-      "hash": "0b14f2b6"
-    },
-    {
-      "path": "gd/data/updates/20261219135810.json.gz",
-      "size": 1339,
-      "hash": "053ac588"
-    },
-    {
-      "path": "gd/data/updates/20261219161616.json.gz",
+      "path": "gd/data/updates/day-20261220.json.gz",
       "size": 1337,
-      "hash": "ab2f833f"
-    },
-    {
-      "path": "gd/data/updates/20261219181911.json.gz",
-      "size": 1340,
-      "hash": "27741b3a"
-    },
-    {
-      "path": "gd/data/updates/20261219201941.json.gz",
-      "size": 1341,
-      "hash": "701e87f3"
-    },
-    {
-      "path": "gd/data/updates/20261219221622.json.gz",
-      "size": 1340,
-      "hash": "3b9b941f"
-    },
-    {
-      "path": "gd/data/updates/20261220005853.json.gz",
-      "size": 1341,
-      "hash": "b94a59c4"
+      "hash": "b0995c0a"
     },
     {
       "path": "gd/data/updates/manifest.json",
-      "size": 7032,
-      "hash": "2e45cee5"
+      "size": 327,
+      "hash": "4cabab77"
     },
     {
       "path": "gd/data/xinjiang.json",
@@ -39035,8 +38560,8 @@
     },
     {
       "path": "index.html",
-      "size": 318068,
-      "hash": "a1758fd2"
+      "size": 320339,
+      "hash": "ea2472f2"
     },
     {
       "path": "line-router.js",
@@ -39644,89 +39169,14 @@
       "hash": "19621833"
     },
     {
-      "path": "lt/data/updates/20261216232002.json.gz",
-      "size": 1666,
-      "hash": "ff5b2f0e"
-    },
-    {
-      "path": "lt/data/updates/20261217140120.json.gz",
-      "size": 18718188,
-      "hash": "a946d36f"
-    },
-    {
-      "path": "lt/data/updates/20261217173234.json.gz",
-      "size": 17538544,
-      "hash": "70867fb4"
-    },
-    {
-      "path": "lt/data/updates/20261217214945.json.gz",
-      "size": 1114153,
-      "hash": "60ec441a"
-    },
-    {
-      "path": "lt/data/updates/20261218010331.json.gz",
-      "size": 1667,
-      "hash": "139acca3"
-    },
-    {
-      "path": "lt/data/updates/20261218050213.json.gz",
-      "size": 4283843,
-      "hash": "58070582"
-    },
-    {
-      "path": "lt/data/updates/20261218125309.json.gz",
-      "size": 18740268,
-      "hash": "795b4ee4"
-    },
-    {
-      "path": "lt/data/updates/20261218155913.json.gz",
+      "path": "lt/data/updates/day-20261220.json.gz",
       "size": 1674,
-      "hash": "41e8978b"
-    },
-    {
-      "path": "lt/data/updates/20261218194243.json.gz",
-      "size": 1167791,
-      "hash": "e1aea5a9"
-    },
-    {
-      "path": "lt/data/updates/20261218210812.json.gz",
-      "size": 1676,
-      "hash": "42abf958"
-    },
-    {
-      "path": "lt/data/updates/20261218223502.json.gz",
-      "size": 1676,
-      "hash": "5b1039fc"
-    },
-    {
-      "path": "lt/data/updates/20261219000808.json.gz",
-      "size": 1678,
-      "hash": "be11f4d5"
-    },
-    {
-      "path": "lt/data/updates/20261219043444.json.gz",
-      "size": 1675,
-      "hash": "a3b06ce6"
-    },
-    {
-      "path": "lt/data/updates/20261219141813.json.gz",
-      "size": 1747227,
-      "hash": "fe272e7e"
-    },
-    {
-      "path": "lt/data/updates/20261219184703.json.gz",
-      "size": 1677,
-      "hash": "c36ec9a4"
-    },
-    {
-      "path": "lt/data/updates/20261219230613.json.gz",
-      "size": 1677,
-      "hash": "361c698d"
+      "hash": "a7bb3b5c"
     },
     {
       "path": "lt/data/updates/manifest.json",
-      "size": 5221,
-      "hash": "b230c73e"
+      "size": 331,
+      "hash": "c238a677"
     },
     {
       "path": "lt/data/xinjiang.json",
@@ -39780,8 +39230,8 @@
     },
     {
       "path": "update-client.js",
-      "size": 29771,
-      "hash": "38c4923e"
+      "size": 33805,
+      "hash": "01231103"
     },
     {
       "path": "version.json",

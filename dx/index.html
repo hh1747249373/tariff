@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="1464bb92" data-theme="light" data-op="telecom">
+<html lang="zh-CN" data-fw-hash="4a2d61d2" data-theme="light" data-op="telecom">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -239,11 +239,6 @@ body{
 .trend-wrap{margin:0 0 16px;padding:2px 0 4px}
 .trend-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 6px}
 .trend-ttl{font-size:12px;font-weight:700;color:var(--tx2)}
-.trend-legend{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap}
-.trend-lg{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--tx3);font-weight:600}
-.trend-lg i{display:block;width:14px;height:4px;border-radius:2px}
-.trend-lg i.lg-add{background:var(--ok)}
-.trend-lg i.lg-del{background:var(--bad)}
 .trend-wrap svg{width:100%;height:auto;display:block}
 .trend-empty{padding:28px 0;text-align:center;color:var(--tx3);font-size:12.5px}
 
@@ -1735,6 +1730,43 @@ var state = {
   p:{ search:"", own:"", type:"", sort:"time", dir:"desc", page:1 },
   h:""
 };
+/* ── 用户设置本地持久化 ──
+   省份 / 运营商 / 历史省份 / 公告省份 / 归属 / 类型 / 排序等改动写入 localStorage，
+   刷新、重进浏览器都从本地恢复，只有用户主动清除缓存才会失效。
+   键按站点路径隔离，四站互不干扰。 */
+var PREFS_KEY = "tariffPrefs.v1:" + location.pathname.replace(/\/index\.html$/, "/");
+if(PREFS_KEY.slice(-1) !== "/"){ PREFS_KEY += "/"; }
+function savePrefs(){
+  try{
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      prov: state.prov, op: state.op, h: state.h, anProv: state.anProv,
+      q: { own: state.q.own, type: state.q.type, sort: state.q.sort, dir: state.q.dir },
+      p: { own: state.p.own, type: state.p.type, sort: state.p.sort, dir: state.p.dir }
+    }));
+  }catch(e){}
+}
+window.__tariffPrefs = { save: savePrefs, key: PREFS_KEY };
+(function restorePrefs(){
+  var raw;
+  try{ raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "null"); }catch(e){ return; }
+  if(!raw || typeof raw !== "object"){ return; }
+  ["prov","op","h","anProv"].forEach(function(k){
+    if(typeof raw[k] === "string"){ state[k] = raw[k]; }
+  });
+  ["q","p"].forEach(function(sc){
+    if(!raw[sc] || typeof raw[sc] !== "object"){ return; }
+    ["own","type","sort","dir"].forEach(function(k){
+      if(typeof raw[sc][k] === "string"){ state[sc][k] = raw[sc][k]; }
+    });
+  });
+  try{
+    var hp = document.getElementById("hProv");
+    if(hp && typeof setPickText === "function"){
+      setPickText(hp, state.h ? ((window.NAME_MAP && NAME_MAP[state.h]) || state.h) : "全部省份", "");
+    }
+  }catch(e){}
+})();
+
 
 /* ---------- 工具 ---------- */
 function esc(s){
@@ -2386,16 +2418,20 @@ function trendShort(v){
   return String(v);
 }
 function drawHistTrend(){
+  /* __TREND_V7：无图例、日期只显示日、纯色柱状图 */
   var box = document.getElementById("histTrend");
   if(!box){ return; }
   var data = trendSeries();
   var hp = (window.state && state.h) || "";
   var scope = hp ? " · " + ((window.NAME_MAP && NAME_MAP[hp]) || hp) : "";
-  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势' + scope + '</span>'
-    + '<span class="trend-legend">'
-    + '<span class="trend-lg"><i class="lg-add"></i>上架（上线）</span>'
-    + '<span class="trend-lg"><i class="lg-del"></i>下架（下线）</span>'
-    + '</span></div>';
+  /* 省份设置从本地恢复后，控件文本与图表保持同一口径 */
+  try{
+    var _hpEl = document.getElementById("hProv");
+    if(_hpEl && typeof setPickText === "function"){
+      setPickText(_hpEl, hp ? ((window.NAME_MAP && NAME_MAP[hp]) || hp) : "全部省份", "");
+    }
+  }catch(e){}
+  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势' + scope + '</span></div>';
   if(!data.length){ box.innerHTML = head + '<div class="trend-empty">暂无趋势数据</div>'; return; }
   var c = trendColors();
   var narrow = (box.clientWidth || window.innerWidth) < 520;
@@ -2459,7 +2495,7 @@ function drawHistTrend(){
     nums += '<text class="tn-del" x="' + xx + '" y="' + yDel + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + c.del + '" text-anchor="middle">' + trendShort(o.del) + '</text>';
     nums += '<text class="ax" x="' + xx + '" y="' + yDay + '" font-size="' + fsAx
-      + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + o.day.slice(5) + '</text>';
+      + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + o.day.slice(8) + '</text>';
   });
   box.innerHTML = head + '<svg viewBox="0 0 ' + W + ' ' + H
     + '" role="img" aria-label="近15天每日总上下线业务趋势柱状图">'
@@ -2469,6 +2505,13 @@ function drawHistTrend(){
 window.addEventListener("tariff-partial-update", drawHistTrend);
 window.addEventListener("tariff-cache-deploy", drawHistTrend);
 function renderHistory(){
+  /* 省份筛选从本地恢复后，同步「全部省份 / 北京」控件文本 */
+  try{
+    var hp = document.getElementById("hProv");
+    if(hp && typeof setPickText === "function"){
+      setPickText(hp, state.h ? ((window.NAME_MAP && NAME_MAP[state.h]) || state.h) : "全部省份", "");
+    }
+  }catch(e){}
   try{ drawHistTrend(); }catch(e){}
   var box = document.getElementById("tlBox"), hint = document.getElementById("hHint");
   var tg = document.getElementById("hTogAll");
@@ -3126,6 +3169,11 @@ function modUnifiedHtml(bf, af, rows){
 /* ---------- 通用选择弹窗 ---------- */
 var pkCfg = null;
 function openPicker(cfg){
+  /* 所有选择器统一挂钩：选项一经选中的改动立刻落到本地，刷新后仍生效 */
+  if(typeof savePrefs === "function" && typeof cfg.onPick === "function"){
+    var _pick = cfg.onPick;
+    cfg.onPick = function(v){ var r = _pick(v); savePrefs(); return r; };
+  }
   pkCfg = cfg;
   document.getElementById("pkTitle").textContent = cfg.title || "请选择";
   var wrap = document.getElementById("pkSearchWrap");
@@ -4060,6 +4108,7 @@ if(document.readyState === "loading"){
     }catch(e){ return null; }
   }
   function saveState(){
+    if(typeof savePrefs === "function"){ savePrefs(); }
     try{
       var t = tabOf();
       write(SK, { y: window.scrollY || 0,
@@ -4086,6 +4135,8 @@ if(document.readyState === "loading"){
     document.addEventListener("click", function(e){
       var tab = e.target && e.target.closest ? e.target.closest(".tab") : null;
       if(tab){ setTimeout(saveState, 60); }
+      /* 兜底：排序 / 归属 / 类型等所有点击引发的状态改动都落本地 */
+      if(typeof savePrefs === "function"){ setTimeout(savePrefs, 80); }
     }, true);
   })();
 

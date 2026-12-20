@@ -18,13 +18,24 @@
   var BOOT_LOCAL = '';
   try { BOOT_LOCAL = localStorage.getItem(PACK_KEY) || ''; } catch (e) {}
 
-  /* 「已落盘更新包」以 CacheStorage 为真值：每次成功落盘一个包，就在共享缓存里
-     写一个 data/updates/.pack-state/<to>.json 标记。localStorage 台账被清（手机
-     浏览器常见）时，扫一遍本地缓存即可知道哪些包已经存在，只下载本地没有的包，
-     不会把已有资源压缩更新包再拉一遍。 */
+  /* 「已落盘更新包」以 CacheStorage 为真值：一天只有一份包
+     data/updates/day-YYYYMMDD.json.gz，成功后写
+     data/updates/.pack-state/<id>__<rev>.json 标记（rev 为包内容哈希前 12 位）。
+     localStorage 台账被清（手机浏览器常见）时，扫一遍本地缓存即可知道哪些天、
+     哪一版包已经存在；历史天包 rev 恒定永不重下，当天包只在内容真的追加后
+     才重下一次，不会把已缓存好的更新包再拉一遍。 */
   var PACK_STATES = null;
-  function packStateUrl(v) {
-    return abs('data/updates/.pack-state/' + encodeURIComponent(String(v)) + '.json');
+  /* 四站共用同一个 CacheStorage（tariff-site-v11），而按天包 id 都是
+     day-YYYYMMDD。状态键必须带站点标签，否则跨站 rev 会互相覆盖，
+     主站误以为没有本地包而重复下载。 */
+  var SITE_TAG = SITE.replace(/[^0-9A-Za-z]/g, '_');
+  function packIdKey(p) { return SITE_TAG + String((p && p.id) || p); }
+  function packRev(p) { return String((p && p.rev) || '0').replace(/[^0-9a-zA-Z]/g, ''); }
+  function packStateUrl(p) {
+    return abs('data/updates/.pack-state/' + encodeURIComponent(packIdKey(p)) + '__' + packRev(p) + '.json');
+  }
+  function havePack(p) {
+    return !!p && !!PACK_STATES && PACK_STATES[packIdKey(p)] === packRev(p);
   }
   function ensurePackStates() {
     if (PACK_STATES) return Promise.resolve(PACK_STATES);
@@ -36,9 +47,9 @@
     }).then(function (arrs) {
       arrs.forEach(function (keys) {
         keys.forEach(function (r) {
-          var m = /\/data\/updates\/\.pack-state\/(.+)\.json$/.exec(r.url);
+          var m = /\/data\/updates\/\.pack-state\/(.+)__([0-9a-zA-Z]+)\.json$/.exec(r.url);
           if (m) {
-            try { PACK_STATES[decodeURIComponent(m[1])] = 1; } catch (e) { PACK_STATES[m[1]] = 1; }
+            try { PACK_STATES[decodeURIComponent(m[1])] = m[2]; } catch (e) { PACK_STATES[m[1]] = m[2]; }
           }
         });
       });
@@ -145,7 +156,7 @@
     packBusy(true);
     var files = [], seen = Object.create(null);
     var packages = (manifest.packages || []).filter(function (p) {
-      return p && p.to && norm(p.to) > localN && !PACK_STATES[String(p.to)];
+      return p && p.id && p.to && !havePack(p);
     }).sort(function (a, b) {
       return norm(b.to).localeCompare(norm(a.to));
     });
@@ -202,10 +213,14 @@
     for (var i = 0; i < 4; i++) workers.push(worker());
     return Promise.all(workers).then(function () {
       if (failed || done !== total) return false;
-      /* 写缓存标记：下次即便台账被清，也能从 CacheStorage 认出已落盘的包 */
+      /* 写「天 id + rev」缓存标记：下次即便台账被清，也能从 CacheStorage
+         认出已落盘的包，且历史天包与已缓存当天包都不会再被请求 */
       if (packages.length) {
-        applyFiles([{ url: packStateUrl(packages[0].to), body: '{"ok":1}' }]).catch(function () {});
-        PACK_STATES[String(packages[0].to)] = 1;
+        var marks = packages.map(function (p) {
+          return { url: packStateUrl(p), body: JSON.stringify({ rev: packRev(p) }) };
+        });
+        applyFiles(marks).catch(function () {});
+        packages.forEach(function (p) { PACK_STATES[packIdKey(p)] = packRev(p); });
       }
       try {
         localStorage.setItem(PACK_KEY, bootstrap ? String(packages[0].to) : String(manifest.version));
@@ -282,8 +297,13 @@
         }
       }
 
-      /* 台账被清但本地缓存已有最新包：自愈台账，不重复下载已有更新包 */
-      if (bootstrap && PACK_STATES[String(manifest.version)]) {
+      var byNewest = function (a, b) { return norm(b.to).localeCompare(norm(a.to)); };
+      var allPacks = (manifest.packages || []).filter(function (p) { return p && p.id && p.to && p.file; });
+      var pending = allPacks.filter(function (p) { return !havePack(p); });
+      var newestPack = allPacks.slice().sort(byNewest)[0];
+
+      /* 台账被清但本地缓存已有最新天包：自愈台账，不重复下载已有更新包 */
+      if (bootstrap && newestPack && havePack(newestPack)) {
         try {
           localStorage.setItem(PACK_KEY, String(manifest.version));
           localStorage.setItem(SCHEMA_KEY, SCHEMA);
@@ -291,7 +311,9 @@
         return;
       }
       var localN = norm(local), versionN = norm(manifest.version), cutoffN = norm(manifest.cutoff);
-      if (localN && versionN && localN >= versionN) {
+      /* 版本没前进且本地已拥有清单里每一天的这一版包 → 直接收口。
+         当天包内容追加时 rev 会变，pending 非空，仍会只重下当天这一份。 */
+      if (localN && versionN && localN >= versionN && !pending.length) {
         try {
           localStorage.setItem(SCHEMA_KEY, SCHEMA);
           sessionStorage.removeItem(BASE_KEY);
@@ -300,12 +322,20 @@
       }
       if (cutoffN && localN && localN < cutoffN) return;
       if (!canStream) return normalApply(manifest, localN, bootstrap);
-      var packages = manifest.packages.filter(function (p) {
-        return p && p.to && p.file && norm(p.to) > localN && !PACK_STATES[String(p.to)];
-      }).sort(function (a, b) {
-        return norm(b.to).localeCompare(norm(a.to));
-      });
-      if (bootstrap) packages = packages.slice(0, 1);
+      var packages = pending.slice().sort(byNewest);
+      if (bootstrap) {
+        /* 引导模式只下最新一天的包：其余历史天包由首屏预取/其它链路补齐，
+           这里直接写本地状态标记，避免下一轮为 3 天内历史天包额外下载。 */
+        var skipped = pending.filter(function (p) { return p !== packages[0]; });
+        if (skipped.length) {
+          var marks = skipped.map(function (p) {
+            return { url: packStateUrl(p), body: JSON.stringify({ rev: packRev(p) }) };
+          });
+          applyFiles(marks).catch(function () {});
+          skipped.forEach(function (p) { PACK_STATES[packIdKey(p)] = packRev(p); });
+        }
+        packages = packages.slice(0, 1);
+      }
       if (!packages.length) return;
       var seen = Object.create(null);
       var applied = 0;
@@ -322,7 +352,7 @@
         var p = packages[i];
         /* 包级二次去重：真值以 CacheStorage 为准，本轮等待期间若已被
            其它链路落盘，立刻跳过，绝不把同一包再拉一遍。 */
-        if (PACK_STATES[String(p.to)]) return next(i + 1);
+        if (havePack(p)) return next(i + 1);
         /* 不按累计时间判定失败：慢网下更新包可能要下很久，
            掐断后会被当成失败并反复重试，缓存版本永远不前进。
            只有真实网络错误 / HTTP 失败才走 noteFailed 跳过该包。 */
@@ -337,11 +367,11 @@
               paths.push(path);
               files.push({ url: abs(path), body: JSON.stringify(bundle.files[path]) });
             });
-            /* 包版本标记随本包一起落盘成功，作为「本地已有」的真值 */
-            files.push({ url: packStateUrl(p.to), body: '{"ok":1}' });
+            /* 天 id + rev 标记随本包一起落盘成功，作为「本地已有」的真值 */
+            files.push({ url: packStateUrl(p), body: JSON.stringify({ rev: packRev(p) }) });
             return applyFiles(files).then(function (ok) {
               if (ok) {
-                PACK_STATES[String(p.to)] = 1;
+                PACK_STATES[packIdKey(p)] = packRev(p);
                 paths.forEach(function(path){ seen[path] = 1; });
                 applied++;
                 /* 先加载出来的数据先展示：首个包落盘立刻发事件，页面软重绘；
@@ -514,20 +544,24 @@
   })();
   /* 趋势图柱状图改版热补丁：老缓存导航页的内联框架仍是带面积渐变的折线图，
      这里覆盖 drawHistTrend 为纯色柱状图实现，当前会话立即生效、不回源拉数据；
-     新框架已内置同样实现（源码含 tb-add 标记）则跳过。 */
+     新框架已内置同样实现（源码含 __TREND_V7 标记）则跳过。 */
   (function () {
-    if (!window.drawHistTrend || String(window.drawHistTrend).indexOf('tb-add') >= 0) return;
+    if (!window.drawHistTrend || String(window.drawHistTrend).indexOf('__TREND_V7') >= 0) return;
     var __barDraw = function(){
+  /* __TREND_V7：无图例、日期只显示日、纯色柱状图 */
   var box = document.getElementById("histTrend");
   if(!box){ return; }
   var data = window.trendSeries();
   var hp = (window.state && window.state.h) || "";
   var scope = hp ? " · " + ((window.NAME_MAP && window.NAME_MAP[hp]) || hp) : "";
-  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势' + scope + '</span>'
-    + '<span class="trend-legend">'
-    + '<span class="trend-lg"><i class="lg-add"></i>上架（上线）</span>'
-    + '<span class="trend-lg"><i class="lg-del"></i>下架（下线）</span>'
-    + '</span></div>';
+  /* 省份设置从本地恢复后，控件文本与图表保持同一口径 */
+  try{
+    var _hpEl = document.getElementById("hProv");
+    if(_hpEl && typeof window.setPickText === "function"){
+      window.setPickText(_hpEl, hp ? ((window.NAME_MAP && window.NAME_MAP[hp]) || hp) : "全部省份", "");
+    }
+  }catch(e){}
+  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势' + scope + '</span></div>';
   if(!data.length){ box.innerHTML = head + '<div class="trend-empty">暂无趋势数据</div>'; return; }
   var c = window.trendColors();
   var narrow = (box.clientWidth || window.innerWidth) < 520;
@@ -591,7 +625,7 @@
     nums += '<text class="tn-del" x="' + xx + '" y="' + yDel + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + c.del + '" text-anchor="middle">' + window.trendShort(o.del) + '</text>';
     nums += '<text class="ax" x="' + xx + '" y="' + yDay + '" font-size="' + fsAx
-      + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + o.day.slice(5) + '</text>';
+      + '" font-weight="700" fill="' + c.muted + '" text-anchor="middle">' + o.day.slice(8) + '</text>';
   });
   box.innerHTML = head + '<svg viewBox="0 0 ' + W + ' ' + H
     + '" role="img" aria-label="近15天每日总上下线业务趋势柱状图">'
@@ -599,5 +633,44 @@
 };
     window.drawHistTrend = __barDraw;
     try { window.drawHistTrend(); } catch (e) {}
+  })();
+  /* 用户设置本地持久化热补丁：缓存老框架没有 prefs 恢复逻辑，刷新后
+     省份 / 归属 / 类型筛选会被重置为默认值。这里在脚本加载后立即把
+     localStorage 里的设置恢复进 state 并重绘，且挂钩保存，直到用户清缓存。
+     新框架内置同样逻辑（window.__tariffPrefs 已存在）则跳过。 */
+  (function () {
+    if (window.__tariffPrefs || !window.state) return;
+    var KEY = 'tariffPrefs.v1:' + SITE;
+    function read() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+    function write() {
+      try {
+        var s = window.state;
+        localStorage.setItem(KEY, JSON.stringify({
+          prov: s.prov, op: s.op, h: s.h, anProv: s.anProv,
+          q: { own: s.q.own, type: s.q.type, sort: s.q.sort, dir: s.q.dir },
+          p: { own: s.p.own, type: s.p.type, sort: s.p.sort, dir: s.p.dir }
+        }));
+      } catch (e) {}
+    }
+    window.__tariffPrefs = { save: write, key: KEY };
+    var raw = read();
+    if (raw && typeof raw === 'object') {
+      ['prov', 'op', 'h', 'anProv'].forEach(function (k) {
+        if (typeof raw[k] === 'string') window.state[k] = raw[k];
+      });
+      ['q', 'p'].forEach(function (sc) {
+        if (!raw[sc] || typeof raw[sc] !== 'object') return;
+        ['own', 'type', 'sort', 'dir'].forEach(function (k) {
+          if (typeof raw[sc][k] === 'string') window.state[sc][k] = raw[sc][k];
+        });
+      });
+      try { if (window.renderHistory) window.renderHistory(); } catch (e) {}
+    }
+    document.addEventListener('click', function () { setTimeout(write, 80); }, true);
+    window.addEventListener('pagehide', write);
+    window.addEventListener('beforeunload', write);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') write();
+    });
   })();
 })();
