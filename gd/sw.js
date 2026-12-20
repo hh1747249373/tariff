@@ -7,7 +7,7 @@
    - 缓存键忽略查询串；条目长期保留，仅在同前缀大版本升级时清理旧版本缓存。
    子站 Service Worker 与主站共用同一份缓存（tariff-site-v11）；
    变化历史小包由四站客户端流式落盘到这份缓存，跨站补齐互不重复。 */
-var VERSION = 'v15';
+var VERSION = 'v16';
 var PREFIX = 'tariff-site-';
 var CACHE = PREFIX + VERSION;
 var OLD_PREFIXES = ['tariff-cache-', 'tariff-lt-cache-', 'tariff-dx-cache-', 'tariff-gd-cache-'];

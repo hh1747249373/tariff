@@ -2565,7 +2565,14 @@ function trendSeries(){
   /* last 只取「记录日」：预计上架目标日可能跨年，不能用它当窗口终点 */
   Object.keys(TREND_CACHE.items).forEach(function(d){ if(d > last){ last = d; } });
   if(!Object.keys(TREND_CACHE.items).length && !Object.keys(TREND_CACHE.preItems).length){ trendEnsure(); }
-  if(!last){ return []; }
+  /* ── 窗口终点至少覆盖今天 ─────────────────────────────────────────────
+     图表是「每日依据」：某站数据滞后（最后记录日早于今天）时，旧逻辑把 15 天
+     窗口钉在最后记录日，今天这一列就缺失，浅黄「今天」三角也不显示，且看不出
+     数据滞后。因此把窗口终点抬到今天；同时用 今天+14 天 封顶，避免个别极远的
+     未来记录日把今天挤出 15 天窗口。北京时间口径与站点展示一致。 */
+  var t0 = trendToday()[0], endCap = trendAddDays(t0, TREND_DAYS - 1);
+  if(!last || last < t0){ last = t0; }
+  if(last > endCap){ last = endCap; }
   var out = [], seen = {};
   for(var i = TREND_DAYS - 1; i >= 0; i--){
     var d = trendAddDays(last, -i);
@@ -2869,7 +2876,6 @@ function drawHistTrend(){
     + '" role="img" aria-label="每日总上下线业务趋势柱状图（绿上架 / 红下架，可点击查看当日明细）">'
     + grid + bars + nums + hits + '</svg>';
 }
-
 /* 缓存部署 / 小包落盘的声明式部分更新完成后，图表随最新历史一起重绘 */
 window.addEventListener("tariff-partial-update", drawHistTrend);
 window.addEventListener("tariff-cache-deploy", drawHistTrend);
