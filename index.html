@@ -2955,6 +2955,15 @@ function trendShort(v){
   if(v >= 10000){ return (Math.round(v / 1000) / 10) + "万"; }
   return String(v);
 }
+/* 线性刻度的整齐上限：1/1.2/1.5/2/2.5/3/4/5/6/8/10 × 10^k，
+   取第一个不小于最大值的值，网格标注为整齐数字且最高柱接近满高。 */
+function trendNiceMax(v){
+  if(!(v > 0)){ return 1; }
+  var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+  var steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for(var i = 0; i < steps.length; i++){ if(steps[i] * p >= v){ return steps[i] * p; } }
+  return 10 * p;
+}
 /* ── 真实统计缓存 ──────────────────────────────────────────────────────
    小包落盘后的声明式部分更新会用「骨架 entries」覆盖 D.history（省份块只有
    {"note":"baseline"}，没有 added_names / added_dates），若此时重新统计，
@@ -3110,7 +3119,10 @@ function trendSeries(){
                del:trendDelCount(d, prov), future:true });
     seen[d] = true;
   });
-  out.sort(function(a, b){ return a.day < b.day ? -1 : (a.day > b.day ? 1 : 0); });
+  /* 预计上线列与连续窗口列统一按「年月日数值」升序，避免任何非标准日期串
+     让字典序把跨年列排错位置。 */
+  function dayNum(d){ var p = String(d).split("-"); return (+p[0]) * 10000 + (+p[1]) * 100 + (+p[2]); }
+  out.sort(function(a, b){ return dayNum(a.day) - dayNum(b.day); });
   return out;
 }
 /* ── 当日明细二级页 ───────────────────────────────────────────────────── */
@@ -3341,22 +3353,23 @@ function drawHistTrend(){
   var fsAx = narrow ? 10.5 : 11.5, fsAy = narrow ? 10.5 : 11.5;
   var maxLen = 1;
   data.forEach(function(o){
-    maxLen = Math.max(maxLen, String(trendShort(o.add)).length,
-                      String(trendShort(o.del)).length, String(trendShort(o.pre || 0)).length);
+    maxLen = Math.max(maxLen, String(trendShort(o.add + (o.pre || 0))).length,
+                      String(trendShort(o.del)).length);
   });
   var fsNum = narrow ? 12 : 13;
   var numLimit = slot * 0.94 / (maxLen * 0.60);
   if(fsNum > numLimit){ fsNum = Math.max(8.5, numLimit); }
-  /* 对数刻度按「绿柱上架合计 = 本日新增 + 预计上架」与红柱下架取上限 */
+  /* 标准线性刻度：柱高 = 数值 / 刻度上限 × 绘图区高度，数值差与高度差严格
+     成正比（不再用对数压缩）；数字带、悬浮 title 与柱高取同一个值，杜绝
+     「标注 17 却画 22 的高度」这类虚假标注。网格三条线标注真实刻度值。 */
   var max = 1;
   data.forEach(function(d){ max = Math.max(max, d.add + (d.pre || 0), d.del); });
-  var L = Math.log(1 + max) / Math.LN10;
-  if(L <= 0){ L = 1; }
-  function y(v){ return base - ph * (Math.log(1 + Math.max(0, v)) / Math.LN10) / L; }
+  var scaleMax = trendNiceMax(max);
+  function y(v){ return base - ph * Math.max(0, v) / scaleMax; }
   function cx(i){ return PL + slot * (i + 0.5); }
   var grid = "";
   [0, 0.5, 1].forEach(function(f){
-    var yy = base - ph * f, val = Math.round(Math.pow(10, L * f) - 1);
+    var yy = base - ph * f, val = Math.round(scaleMax * f);
     grid += '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy
       + '" stroke="' + c.grid + '" stroke-width="1"/>'
       + '<text class="ay" x="' + (PL - 6) + '" y="' + (yy + 4)
@@ -3390,18 +3403,29 @@ function drawHistTrend(){
   var yDay = base + NW + (narrow ? 15 : 17);
   var yMo = yDay + (narrow ? 17 : 18), yYr = yMo + (narrow ? 14 : 15);
   var fsMo = narrow ? 9.5 : 10.5, fsYr = narrow ? 9.5 : 10.5;
+  /* 月份/年份只在「相对上一列发生变化」时补标：首列沿用其自身年月作基准，
+     连续窗口内不重复标注；预计上线（未来）列日期跨度大，凡发生月份或年份
+     变化就同时补足月份与年份，让跳月/跨年的先后次序一眼可读。 */
+  var firstDay = data.length ? data[0].day : bjToday;
+  var prevYear = firstDay.slice(0, 4), prevMonthKey = firstDay.slice(0, 7);
   data.forEach(function(o, i){
     var xx = cx(i), xxS = xx.toFixed(1);
     /* 日期轴口径（用户指定，去除右侧 yy/m/d 粘连）：
        ① 每列只显示当天日期号，不补前导零（1 就写 "1"，02 写 "2"）；
-       ② 只在 1 号的下方显示月份（跨月份的那一列），2 号及以后不再重复月份；
-       ③ 只在 1 月 1 日、月份的下方再显示当年年号，其余列一律只有日期号。 */
+       ② 只在跨月那一列（月份相对上一列变化，或 1 号）的下方显示月份；
+       ③ 只在跨年那一列（年份相对上一列变化，或 1 月 1 日）的月份下方显示年份；
+       ④ 未来「预计上线」列跳月/跨年时同样补月份 + 年份，避免只写日期号被误读
+          成排序错乱（如 25 → 22(1/2027) → 1(12/2027)，年月日层级完整）。 */
     var dd = Number(o.day.slice(8, 10)), mm = Number(o.day.slice(5, 7));
-    var isMonthHead = (dd === 1), isYearHead = (isMonthHead && mm === 1);
+    var yyTxt = o.day.slice(0, 4), mk = o.day.slice(0, 7);
+    var isMonthHead = (mk !== prevMonthKey) || (dd === 1);
+    var isYearHead = (yyTxt !== prevYear) || (dd === 1 && mm === 1)
+                     || (o.future && isMonthHead);
     var dl = String(dd);
-    /* 上行数字：口径与配色统一 —— 有上架就显示绿色值，无上架用中性色显示 0；
-       预计上架与当日上架不再做颜色区分，保持只对绿/红两色。 */
-    var addVal = o.add > 0 ? o.add : (o.pre || 0);
+    prevYear = yyTxt; prevMonthKey = mk;
+    /* 上行数字与绿柱高度严格同源：预计上架已并入当天绿柱，此处显示合并后的
+       真实值；0 用中性色，其余保持只有绿/红两色，不做颜色区分。 */
+    var addVal = o.add + (o.pre || 0);
     var addCol = addVal > 0 ? c.add : c.muted;
     nums += '<text class="tn-add" x="' + xxS + '" y="' + yAdd + '" font-size="' + fsNum
       + '" font-weight="700" fill="' + addCol + '" text-anchor="middle">' + trendShort(addVal) + '</text>';
@@ -3416,7 +3440,7 @@ function drawHistTrend(){
     if(isYearHead){
       nums += '<text class="ax-yr" x="' + xxS + '" y="' + yYr + '" font-size="' + fsYr
         + '" font-weight="600" fill="' + c.muted + '" text-anchor="middle">'
-        + o.day.slice(0, 4) + '</text>';
+        + yyTxt + '</text>';
     }
     if(!o.future && o.day === bjToday){
       var ty = yDay + 4, s = narrow ? 3.0 : 3.4;
