@@ -2357,6 +2357,9 @@ function trendAddDays(ymd, delta){
 }
 function trendSeries(){
   var hist = (window.D && window.D.history) || [];
+  /* 与变化历史列表共用同一套省份筛选：选择单独省份时只统计该省的上下线业务。
+     15 天窗口仍以全站最新数据日为终点，该省无记录的日子为 0。 */
+  var prov = (window.state && state.h) || "";
   var byDay = {}, last = "";
   hist.forEach(function(h){
     var day = String(h.ts || "").slice(0, 10);
@@ -2364,6 +2367,7 @@ function trendSeries(){
     if(day > last){ last = day; }
     var o = byDay[day] || (byDay[day] = { add:0, del:0 });
     (h.changes || []).forEach(function(c){
+      if(prov && c.prov !== prov){ return; }
       /* 上线 = 新增上架 + 历史补录；下线 = 下线停售；字段修改不计入上下线 */
       o.add += (Number(c.added) || 0) + (Number(c.restored) || 0);
       o.del += Number(c.removed) || 0;
@@ -2385,7 +2389,9 @@ function drawHistTrend(){
   var box = document.getElementById("histTrend");
   if(!box){ return; }
   var data = trendSeries();
-  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势</span>'
+  var hp = (window.state && state.h) || "";
+  var scope = hp ? " · " + ((window.NAME_MAP && NAME_MAP[hp]) || hp) : "";
+  var head = '<div class="trend-head"><span class="trend-ttl">近 15 天每日总上下线业务趋势' + scope + '</span>'
     + '<span class="trend-legend">'
     + '<span class="trend-lg"><i class="lg-add"></i>上架（上线）</span>'
     + '<span class="trend-lg"><i class="lg-del"></i>下架（下线）</span>'

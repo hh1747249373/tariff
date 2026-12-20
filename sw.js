@@ -122,6 +122,9 @@ self.addEventListener('activate', function (event) {
           return Promise.all(keys.map(function (req) {
             var u;
             try { u = new URL(req.url); } catch (e) { return; }
+            /* 释放存量用户的压缩更新包本体：这些 gzip 包此前被顺手写进缓存，
+               解压后的数据文件与包状态标记才是本地真值，删掉不影响缓存部署。 */
+            if (/\/data\/(updates|hpacks)\/[^/]+\.json\.gz$/.test(u.pathname)) return cache.delete(req);
             if (!(u.pathname.slice(-1) === '/' || /\.html$/.test(u.pathname))) return;
             return cache.match(req).then(function (r) {
               return htmlValid(r).then(function (ok) { if (!ok) return cache.delete(req); });
@@ -286,6 +289,16 @@ function cacheFirstImmutable(request) {
   });
 }
 
+/* 压缩更新包：命中缓存即本地部署（不回源）；未命中才网络下载且不入库 */
+function packImmutable(request) {
+  return caches.open(CACHE).then(function (cache) {
+    return cache.match(request, { ignoreSearch: true }).then(function (cached) {
+      if (cached) return cached;
+      return fetch(request, { cache: 'no-cache' });
+    });
+  });
+}
+
 /* 网络优先：先回源拿最新，成功入库；离线回退缓存（用于 version.json 等需实时感知的文件） */
 function networkFirst(request, url) {
   return caches.open(CACHE).then(function (cache) {
@@ -325,9 +338,12 @@ self.addEventListener('fetch', function (event) {
     event.respondWith(networkFirst(request, url));
     return;
   }
-  /* 小包本体 .json.gz：流式下载，网络优先（不按时间掐断） */
-  if (/\/data\/hpacks\/[^/]+\.json\.gz$/.test(url.pathname)) {
-    event.respondWith(networkFirst(request, url));
+  /* 压缩更新包本体（站点更新包 / 历史小包）：
+     本地已有则直接取缓存、绝不回源；确实缺包才网络流式下载一次，
+     且不把 8~10MB 的包本体写进缓存（解压落盘后的数据文件才是本地真值），
+     避免同一包被缓存多份、额外占用用户储存空间。 */
+  if (/\/data\/(updates|hpacks)\/[^/]+\.json\.gz$/.test(url.pathname)) {
+    event.respondWith(packImmutable(request));
     return;
   }
   /* 解压落盘后的小包缓存条目 data/hpacks/day-*.json：服务器上没有同名文件，

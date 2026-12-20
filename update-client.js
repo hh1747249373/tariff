@@ -222,10 +222,25 @@
     }).then(function () { packBusy(false); }, function () { packBusy(false); });
   }
 
+  /* 同一时刻只允许一轮更新包检查：load / 10 分钟定时器 / 回前台 / 在线事件
+     可能同时触发 run()，此前会让同一个 8~10MB 的包被并发下载多遍、重复落盘
+     并多次触发主动刷新。互斥覆盖整条异步链（mainRun 返回完整 Promise）。 */
+  var UPDATING = false;
   function run() {
-    if (!navigator.onLine || !('serviceWorker' in navigator)) return;
-    /* 先读本地缓存里的包版本标记（纯本地、无网络），再决定是否补包 */
-    ensurePackStates().then(mainRun, mainRun);
+    if (UPDATING || !navigator.onLine || !('serviceWorker' in navigator)) return;
+    UPDATING = true;
+    try { window.__tariffUpdateBusy = true; } catch (e) {}
+    /* 每轮重新扫描 CacheStorage 的 .pack-state 标记（纯本地、无网络），
+       保证「本地已有包」的真值始终与缓存一致；台账被清、标记被清理、
+       或其它链路并发落盘都能立即感知，不再重复拉取本地已有的更新包。 */
+    PACK_STATES = null;
+    ensurePackStates().then(mainRun, mainRun).then(function () {
+      UPDATING = false;
+      try { window.__tariffUpdateBusy = false; } catch (e) {}
+    }, function () {
+      UPDATING = false;
+      try { window.__tariffUpdateBusy = false; } catch (e) {}
+    });
   }
   function mainRun() {
     var canStream = !!(window.DecompressionStream && window.ReadableStream && window.TextDecoder);
@@ -246,7 +261,9 @@
        改为引导模式：只流式下载最新一包，成功后把 PACK_KEY 推进到该包版本，
        之后每轮就能正常走增量更新包链路并触发主动刷新。 */
     var bootstrap = !local;
-    getJson(abs('data/updates/manifest.json') + '?_fresh=1&_t=' + Date.now()).then(function (manifest) {
+    /* 返回完整异步链：run() 的互斥要一直保持到最后一个包落盘/失败收口，
+       否则 load + visibilitychange 并发时仍会重复下载同一批包。 */
+    return getJson(abs('data/updates/manifest.json') + '?_fresh=1&_t=' + Date.now()).then(function (manifest) {
       if (!manifest || !manifest.version || !Array.isArray(manifest.packages)) return;
 
       /* v2 一次性自愈：旧客户端的 PACK_KEY 可能被轻量预取或半包推进到新版本，
@@ -303,6 +320,9 @@
       function next(i) {
         if (i >= packages.length) return Promise.resolve();
         var p = packages[i];
+        /* 包级二次去重：真值以 CacheStorage 为准，本轮等待期间若已被
+           其它链路落盘，立刻跳过，绝不把同一包再拉一遍。 */
+        if (PACK_STATES[String(p.to)]) return next(i + 1);
         /* 不按累计时间判定失败：慢网下更新包可能要下很久，
            掐断后会被当成失败并反复重试，缓存版本永远不前进。
            只有真实网络错误 / HTTP 失败才走 noteFailed 跳过该包。 */
@@ -347,7 +367,7 @@
           }).catch(function () { noteFailed(i); return next(i + 1); });
         }).catch(function () { noteFailed(i); return next(i + 1); });
       }
-      next(0).then(function () {
+      return next(0).then(function () {
         /* 一个包都没成功（浏览器流式解压能力异常 / 包全损坏）→ 回落普通载入，
            正常加载最新内容，绝不白屏。 */
         if (!applied) return normalApply(manifest, localN, bootstrap);
