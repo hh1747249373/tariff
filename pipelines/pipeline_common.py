@@ -719,8 +719,7 @@ def apply_field_change_dedup(changes, history, out_dir, now, shift_hours=8):
         history, hist_dir, lambda ts: _hist_ts_file(ts, shift_hours),
         now, unpack=unpack_shard)
     out, sup, kept = filter_record(dict({"ts": now}, **changes), ledger)
-    if sup:
-        print("  [字段变更去重] 窗口内已登记字段指纹 %d 条 / 参考历史 %d 轮；"
-              "抑制重复触发 %d 条，保留新改动 %d 条"
-              % (len(ledger), scanned, sup, kept))
+    print("  [字段变更去重] 台账 %d 条字段指纹 / 参考 %d 轮历史；"
+          "本轮抑制重复触发 %d 条，保留新改动 %d 条"
+          % (len(ledger), scanned, sup, kept))
     return {k: v for k, v in out.items() if k not in ("ts", "recovered")}

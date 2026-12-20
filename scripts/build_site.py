@@ -1245,10 +1245,10 @@ def main():
         history, os.path.join(ROOT, "data", "hist"),
         _hist_ts_file, now, unpack=unpack_shard)
     rec, _sup, _kept = filter_record(rec, _ledger)
+    print("  [字段变更去重] 台账 %d 条字段指纹 / 参考 %d 轮历史；"
+          "本轮抑制重复触发 %d 条，保留新改动 %d 条"
+          % (len(_ledger), _scanned, _sup, _kept))
     if _sup:
-        print("  [字段变更去重] 窗口内已登记字段指纹 %d 条 / 参考历史 %d 轮；"
-              "抑制重复触发 %d 条，保留新改动 %d 条"
-              % (len(_ledger), _scanned, _sup, _kept))
         # 被抑制的改动不再参与历史记录明细回填
         for _sec in list(diff_details):
             _alive = set((((rec.get(_sec) or {}).get("modified_details")) or {}).keys())
