@@ -3,15 +3,13 @@
   {
    "key": "mobile",
    "name": "中国移动",
-   "fetch": "2026-12-20 11:00:26",
+   "fetch": "2026-12-20 12:17:31",
    "changed": true,
    "add": 0,
    "del": 0,
-   "mod": 2,
-   "rst": 0,
-   "samples": [
-    "广东：手机宽带600M提速体验服务包（二宽）"
-   ]
+   "mod": 0,
+   "rst": 2,
+   "samples": []
   },
   {
    "key": "unicom",
