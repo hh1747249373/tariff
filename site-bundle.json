@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "643a7579",
-  "size": 522644,
+  "hash": "b70f7be8",
+  "size": 525923,
   "files": 49,
-  "generated_at": "2026-12-20 16:46:02",
+  "generated_at": "2026-12-20 17:19:14",
   "sites": {
     "mobile": {
       "updated": "2026-12-20 16:40:20",
@@ -39035,8 +39035,8 @@
     },
     {
       "path": "index.html",
-      "size": 344342,
-      "hash": "dad23f1f"
+      "size": 345996,
+      "hash": "90a794e5"
     },
     {
       "path": "line-router.js",
@@ -39721,7 +39721,7 @@
     {
       "path": "sw.js",
       "size": 19050,
-      "hash": "4d5dd7f7"
+      "hash": "7c1756c8"
     },
     {
       "path": "template-for-polyfill.js",
