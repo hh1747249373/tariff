@@ -1,12 +1,12 @@
 {
-  "latest": "19932fee",
+  "latest": "32936d7d",
   "day": "20261220",
-  "updated": "2026-12-20 22:05:26",
+  "updated": "2026-12-20 22:38:17",
   "days": [
     {
       "day": "20261220",
-      "hash": "19932fee",
-      "ver": "20261220T140526",
+      "hash": "32936d7d",
+      "ver": "20261220T143817",
       "packs": {
         "mobile": {
           "file": "data/hpacks/day-20261220.json.gz",
