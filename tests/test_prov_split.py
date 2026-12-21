@@ -54,8 +54,11 @@ class TestProvWorkflows(unittest.TestCase):
             self.assertEqual(c.split()[1:], ["*/2", "*", "*", "*"], fn)
             minutes[fn] = int(c.split()[0])
             self.assertLessEqual(minutes[fn], 32)
-            self.assertEqual(d["concurrency"]["group"], fn[:-4])
-            self.assertFalse(d["concurrency"]["cancel-in-progress"])
+            self.assertEqual(d["jobs"]["commit"]["concurrency"]["group"], "tariff-prov-commit")
+            self.assertFalse(d["jobs"]["commit"]["concurrency"]["cancel-in-progress"])
+            self.assertEqual(d["jobs"]["fetch"]["timeout-minutes"], 35)
+            self.assertEqual(d["jobs"]["fetch"]["outputs"]["ready"],
+                             "${{ steps.start.outputs.ready }}")
         self.assertEqual(set(minutes.values()), set(range(0, 33)))
         # 同一运营商内部分钟不重复（错峰）
         for site, _op, _d in gen.SITES:
@@ -71,11 +74,17 @@ class TestProvWorkflows(unittest.TestCase):
         self.assertIn("--scopes beijing", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("--scopes beijing", EXPECTED["prov-telecom-beijing.yml"])
         self.assertIn("--scopes beijing", EXPECTED["prov-gb-beijing.yml"])
-        self.assertIn("--built _site/data", EXPECTED["prov-mobile-beijing.yml"])
-        self.assertIn("--built lt/data", EXPECTED["prov-unicom-beijing.yml"])
+        self.assertIn("--built /tmp/prov_built", EXPECTED["prov-mobile-beijing.yml"])
+        self.assertIn("--built /tmp/prov_built", EXPECTED["prov-unicom-beijing.yml"])
+        for fn in ("prov-mobile-beijing.yml", "prov-unicom-beijing.yml"):
+            t = EXPECTED[fn]
+            self.assertIn("actions/upload-artifact@v4", t)
+            self.assertIn("actions/download-artifact@v4", t)
+            self.assertIn("if: needs.fetch.outputs.ready == '1'", t)
         self.assertIn("unicom-poolgz-", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("pip install pycryptodome", EXPECTED["prov-telecom-beijing.yml"])
         self.assertIn("pip install pycryptodome", EXPECTED["prov-mobile-beijing.yml"])
+        self.assertIn("_site/data/_snapshot.json", EXPECTED["prov-mobile-beijing.yml"])
         self.assertIn("本板块快照新鲜度门禁", EXPECTED["prov-mobile-beijing.yml"])
         self.assertIn("set -eo pipefail", EXPECTED["prov-mobile-beijing.yml"])
         self.assertIn("set -eo pipefail", EXPECTED["prov-telecom-beijing.yml"])

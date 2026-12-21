@@ -127,14 +127,15 @@ def collect_art(built, scope, start_ts, is_mobile=False):
         shutil.copyfile(os.path.join(hd, fn), os.path.join(sd, fn))
     got["shards"] = len(shards)
 
-    # 主站新快照：必须随本板块提交，否则下一轮时间倒退保护会一直保留旧数据
-    snap = os.path.join("pipelines", "mobile", "snapshots", scope + ".json")
-    sp = os.path.join(ROOT, snap)
-    if is_mobile and os.path.isfile(sp) and os.path.getmtime(sp) + 1 >= start_ts:
+    # 主站新快照：fetch job 把本轮快照作为 _snapshot.json 放进产物 artifact。
+    # commit job 是新 checkout，仓库里的快照是旧版本，绝不能按 mtime 去猜。
+    # 该快照必须随本板块提交，否则下一轮时间倒退保护会一直保留旧数据。
+    if is_mobile:
+        sp = os.path.join(built, "_snapshot.json")
+        if not os.path.isfile(sp) or os.path.getsize(sp) == 0:
+            raise RuntimeError("主站本轮快照未随产物上传（_snapshot.json 缺失）")
         shutil.copyfile(sp, os.path.join(ART, "_snapshot.json"))
         got["snapshot"] = os.path.getsize(sp)
-    elif is_mobile:
-        raise RuntimeError("主站本轮快照未更新，拒绝用旧快照提交：%s" % snap)
     return got
 
 

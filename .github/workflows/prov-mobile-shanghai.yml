@@ -1,6 +1,5 @@
 name: 分省抓取 · 移动 上海（shanghai）
-# 分散抓取：本板块一个独立定时任务，沿用现有 移动 抓取管线，只抓 shanghai，
-# 产物由 scripts/merge_prov_commit.py 增量合并提交（不与其它省份互相覆盖）。
+# 分散抓取：本板块一个独立定时任务，沿用现有 移动 抓取管线，只抓 shanghai。
 # 十二回节拍：UTC 每 2 小时第 9 分钟 = 北京 0/2/.../22 整点后 9 分钟，
 # 落在 90 分钟节拍窗口内；129 个任务错峰启动，单板块抓取互不等待。
 on:
@@ -16,14 +15,13 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: prov-mobile-shanghai
-  cancel-in-progress: false
-
 jobs:
+  # ── 抓取：完全并行，各任务互不等待 ──
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      ready: ${{ steps.start.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,8 +44,11 @@ jobs:
           fi
 
       - name: 记录抓取开始时间
+        id: start
         if: steps.gate.outputs.skip != '1'
-        run: date -u +%s > /tmp/prov_start
+        run: |
+          date -u +%s > /tmp/prov_start
+          echo "ready=1" >> "$GITHUB_OUTPUT"
       - run: pip install pycryptodome
         if: steps.gate.outputs.skip != '1'
 
@@ -94,16 +95,45 @@ jobs:
             cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
           fi
           python3 scripts/build_site.py 2>&1 | tail -40
-      - name: 增量合并提交本板块
+          # 本轮新快照随产物上传，供 commit job 写回仓库（否则下一轮
+          # 时间倒退保护会一直保留旧数据）。
+          cp -f pipelines/mobile/snapshots/shanghai.json _site/data/_snapshot.json
+      - name: 上传本轮产物
         if: success() && steps.gate.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prov-mobile-shanghai
+          path: _site/data
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── 提交：job 级并发组全局串行，129 路 push 不再互相撞车 ──
+  commit:
+    needs: fetch
+    if: needs.fetch.outputs.ready == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: tariff-prov-commit
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prov-mobile-shanghai
+          path: /tmp/prov_built
+      - name: 增量合并提交本板块
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
           python3 scripts/merge_prov_commit.py --site mobile --scope shanghai \
-            --built _site/data --start-file /tmp/prov_start
+            --built /tmp/prov_built
 
       - name: 派生省份包同步（有变更才派发）
-        if: success() && steps.gate.outputs.skip != '1'
+        if: success()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

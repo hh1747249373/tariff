@@ -6,8 +6,14 @@
   - 中国移动 / 中国联通 / 中国电信 / 中国广电 × (全网 + 31 省) = 128
   - 中国广电额外「深圳」板块 = 1
 每个任务有独立 cron（0~32 分钟错峰，UTC 每 2 小时一轮 = 北京 0/2/.../22
-十二回节拍），单板块抓取约 1~5 分钟，互不等待；产物由
-scripts/merge_prov_commit.py 增量合并提交，杜绝并行覆盖。
+十二回节拍），单板块抓取约 1~5 分钟，互不等待。
+
+架构（两次真实压测后定稿）：
+  fetch job  —— 完全并行：抓单板块 → 构建产物 → 上传 artifact
+  commit job —— job 级 concurrency 全局串行：下载 artifact →
+                scripts/merge_prov_commit.py 增量合并提交
+  129 路乐观 git push 在高并发下曾连续 16 次重试仍耗尽而失败，
+  故提交必须排队；抓取仍保持分散并行，不损失速度。
 
 用法:
   python3 scripts/gen_prov_workflows.py            # 生成到 .github/workflows/
@@ -37,7 +43,7 @@ PROVINCES = [
 COMMON_SCOPES = [("quanguo", "全网")] + PROVINCES
 
 SITES = [
-    # (key, 中文运营商, 数据目录, 工作流前缀)
+    # (key, 中文运营商, 数据目录)
     ("mobile", "移动", "data"),
     ("unicom", "联通", "lt/data"),
     ("telecom", "电信", "dx/data"),
@@ -55,8 +61,7 @@ def wf_name(site, scope):
 
 
 HEAD = '''name: 分省抓取 · {op} {cname}（{scope}）
-# 分散抓取：本板块一个独立定时任务，沿用现有 {op} 抓取管线，只抓 {scope}，
-# 产物由 scripts/merge_prov_commit.py 增量合并提交（不与其它省份互相覆盖）。
+# 分散抓取：本板块一个独立定时任务，沿用现有 {op} 抓取管线，只抓 {scope}。
 # 十二回节拍：UTC 每 2 小时第 {minute} 分钟 = 北京 0/2/.../22 整点后 {minute} 分钟，
 # 落在 90 分钟节拍窗口内；129 个任务错峰启动，单板块抓取互不等待。
 on:
@@ -72,14 +77,13 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: prov-{site}-{scope}
-  cancel-in-progress: false
-
 jobs:
+  # ── 抓取：完全并行，各任务互不等待 ──
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      ready: ${{{{ steps.start.outputs.ready }}}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -102,8 +106,11 @@ jobs:
           fi
 
       - name: 记录抓取开始时间
+        id: start
         if: steps.gate.outputs.skip != '1'
-        run: date -u +%s > /tmp/prov_start
+        run: |
+          date -u +%s > /tmp/prov_start
+          echo "ready=1" >> "$GITHUB_OUTPUT"
 '''
 
 SCRAPE = {
@@ -153,6 +160,9 @@ SCRAPE = {
             cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
           fi
           python3 scripts/build_site.py 2>&1 | tail -40
+          # 本轮新快照随产物上传，供 commit job 写回仓库（否则下一轮
+          # 时间倒退保护会一直保留旧数据）。
+          cp -f pipelines/mobile/snapshots/{scope}.json _site/data/_snapshot.json
 ''',
     "unicom": '''      - name: 还原联通累积池
         if: steps.gate.outputs.skip != '1'
@@ -224,16 +234,42 @@ SCRAPE = {
 ''',
 }
 
-TAIL = '''      - name: 增量合并提交本板块
+TAIL = '''      - name: 上传本轮产物
         if: success() && steps.gate.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prov-{site}-{scope}
+          path: {built}
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── 提交：job 级并发组全局串行，129 路 push 不再互相撞车 ──
+  commit:
+    needs: fetch
+    if: needs.fetch.outputs.ready == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: tariff-prov-commit
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prov-{site}-{scope}
+          path: /tmp/prov_built
+      - name: 增量合并提交本板块
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
           python3 scripts/merge_prov_commit.py --site {site} --scope {scope} \\
-            --built {built} --start-file /tmp/prov_start
+            --built /tmp/prov_built
 
       - name: 派生省份包同步（有变更才派发）
-        if: success() && steps.gate.outputs.skip != '1'
+        if: success()
         continue-on-error: true
         env:
           GH_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}}
