@@ -20,6 +20,7 @@
     base: null,
     dbName: 'tariffPPacks.v1:' + location.pathname.replace(/\/index\.html$/, '/'),
     db: null, man: null, dic: null, prov: '', seq: 0, bootP: null,
+    curP: null, curKey: '', failed: [],
     loading: false, done: 0, total: 0, mem: {},
     ok: (typeof DecompressionStream === 'function' && typeof TextDecoder === 'function')
   };
@@ -237,8 +238,13 @@
   /* 未选省份：全部省包同时流式解压入站；选单省：只解压该省包 */
   PP.apply = function (prov, force) {
     prov = prov || '';
-    if (force) PP.bootP = null;
-    return PP.boot().then(function () {
+    if (force) { PP.bootP = null; PP.curP = null; PP.curKey = ''; }
+    /* 同一目标（全省 / 某省）在加载中或已加载完成时复用同一 Promise，
+       避免 setView / setProv / __ensureQuan 重复触发造成同一省包多次下载。 */
+    var key = prov || '__all__';
+    if (PP.curKey === key && PP.curP) return PP.curP;
+    PP.curKey = key;
+    PP.curP = PP.boot().then(function () {
       var seq = ++PP.seq;
       var want = prov ? [prov] : Object.keys(PP.man.packs);
       if (prov && !PP.man.packs[prov]) want = [];
@@ -306,7 +312,10 @@
           } catch (e) {}
           return D.qitems;
         });
+    }).then(function (v) { return v; }, function (e) {
+      PP.curP = null; PP.curKey = ''; throw e;
     });
+    return PP.curP;
   };
   PP.setProv = function (v) {
     PP.prov = v || '';
