@@ -26,15 +26,25 @@ def sh(args, cwd=None):
     return r.stdout
 
 
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def dump(path, obj):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+
+
 class TestProvWorkflows(unittest.TestCase):
     def test_01_count(self):
         self.assertEqual(len(EXPECTED), 129)
         fs = {os.path.basename(p) for p in glob.glob(os.path.join(WF, "prov-*.yml"))}
-        self.assertEqual(fs - {"prov-pack-sync.yml"}, set(EXPECTED))
+        self.assertEqual(fs - {"prov-pack-sync.yml", "prov-commit-worker.yml"}, set(EXPECTED))
 
     def test_02_generated_identical(self):
         for fn, text in EXPECTED.items():
-            self.assertEqual(open(os.path.join(WF, fn), encoding="utf-8").read(),
+            self.assertEqual(read(os.path.join(WF, fn)),
                              text, fn)
 
     def test_03_scope_coverage(self):
@@ -54,33 +64,35 @@ class TestProvWorkflows(unittest.TestCase):
             self.assertEqual(c.split()[1:], ["*/2", "*", "*", "*"], fn)
             minutes[fn] = int(c.split()[0])
             self.assertLessEqual(minutes[fn], 32)
-            self.assertEqual(d["jobs"]["commit"]["concurrency"]["group"], "tariff-prov-commit")
-            self.assertFalse(d["jobs"]["commit"]["concurrency"]["cancel-in-progress"])
+            # 唯一写入仓库的是 Province Commit Worker；分省任务只有 fetch job
+            self.assertEqual(list(d["jobs"]), ["fetch"], fn)
+            self.assertNotIn("outputs", d["jobs"]["fetch"], fn)
+            self.assertNotIn("concurrency", d, fn)
             self.assertEqual(d["jobs"]["fetch"]["timeout-minutes"], 35)
-            self.assertEqual(d["jobs"]["fetch"]["outputs"]["ready"],
-                             "${{ steps.start.outputs.ready }}")
         self.assertEqual(set(minutes.values()), set(range(0, 33)))
         # 同一运营商内部分钟不重复（错峰）
         for site, _op, _d in gen.SITES:
             ms = [m for fn, m in minutes.items() if fn.startswith("prov-%s-" % site)]
             self.assertEqual(len(ms), len(set(ms)), site)
-        # 十二回节拍窗口 token
+        # 十二回节拍窗口 token + 产物上传契约
         for fn, text in EXPECTED.items():
-            for t in ("7200", "5400", "merge_prov_commit.py"):
+            for t in ("7200", "5400", "prov_art.tar.gz", "actions/upload-artifact@v4"):
                 self.assertIn(t, text, (fn, t))
+            self.assertNotIn("merge_prov_commit.py", text, fn)
+            self.assertNotIn("actions/download-artifact@v4", text, fn)
+            self.assertNotIn("git push", text, fn)
 
     def test_05_site_specific_scrape(self):
         self.assertIn("SCRAPE_SECTIONS: \"beijing\"", EXPECTED["prov-mobile-beijing.yml"])
         self.assertIn("--scopes beijing", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("--scopes beijing", EXPECTED["prov-telecom-beijing.yml"])
         self.assertIn("--scopes beijing", EXPECTED["prov-gb-beijing.yml"])
-        self.assertIn("--built /tmp/prov_built", EXPECTED["prov-mobile-beijing.yml"])
-        self.assertIn("--built /tmp/prov_built", EXPECTED["prov-unicom-beijing.yml"])
         for fn in ("prov-mobile-beijing.yml", "prov-unicom-beijing.yml"):
             t = EXPECTED[fn]
-            self.assertIn("actions/upload-artifact@v4", t)
-            self.assertIn("actions/download-artifact@v4", t)
-            self.assertIn("if: needs.fetch.outputs.ready == '1'", t)
+            self.assertIn("name: prov-" + fn.split("-", 1)[1][:-4], t)
+            self.assertIn("path: /tmp/prov_art.tar.gz", t)
+            self.assertIn("test -s \"$STAGE/beijing.json\"", t)
+            self.assertIn("-newermt \"@$START\"", t)
         self.assertIn("unicom-poolgz-", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("pip install pycryptodome", EXPECTED["prov-telecom-beijing.yml"])
         self.assertIn("pip install pycryptodome", EXPECTED["prov-mobile-beijing.yml"])
@@ -93,15 +105,36 @@ class TestProvWorkflows(unittest.TestCase):
         """四家整站工作流在分散链路正常时必须让位，避免整目录覆盖。"""
         for f, op in (("mobile-build.yml", "移动"), ("unicom-build.yml", "联通"),
                       ("telecom-build.yml", "电信"), ("gb-build.yml", "广电")):
-            s = open(os.path.join(WF, f), encoding="utf-8").read()
+            s = read(os.path.join(WF, f))
             self.assertIn("分省分散抓取接管检测", s, f)
             self.assertIn('startswith("分省抓取 · %s")' % op, s, f)
-        wd = open(os.path.join(WF, "build-watchdog.yml"), encoding="utf-8").read()
+        wd = read(os.path.join(WF, "build-watchdog.yml"))
         self.assertIn('startswith("分省抓取")', wd)
+        self.assertIn("Province Commit Worker", wd)
         self.assertIn("45 minutes ago", wd)
 
+    def test_09_worker_contract(self):
+        """汇聚提交器是唯一串行写入者，且产物消费顺序/失败隔离要正确。"""
+        wp = os.path.join(WF, "prov-commit-worker.yml")
+        d = yaml.safe_load(read(wp))
+        on = d.get("on", d.get(True))
+        self.assertEqual(on["schedule"][0]["cron"], "*/8 * * * *")
+        self.assertEqual(d["concurrency"]["group"], "tariff-prov-commit")
+        self.assertFalse(d["concurrency"]["cancel-in-progress"])
+        self.assertEqual(d["permissions"]["actions"], "write")
+        s = read(wp)
+        for t in ("prov_commit_worker.py --budget 1500", "steps.drain.outputs.merged",
+                  "prov-pack-sync.yml/dispatches", "actions: write"):
+            self.assertIn(t, s, t)
+        w = read(os.path.join(ROOT, "scripts", "prov_commit_worker.py"))
+        for t in ('NAME_RE = re.compile(r"^prov-(mobile|unicom|telecom|gb)-([a-z]+)$")',
+                  "out.sort(key=lambda x: x[\"id\"])", 'fail_count.get(i["id"], 0) < 3',
+                  '"--start-file", sf', 'f.write("merged=%d\\n" % total)',
+                  'api("DELETE", "/actions/artifacts/%d" % item["id"])'):
+            self.assertIn(t, w, t)
+
     def test_08_merge_retry_budget(self):
-        s = open(os.path.join(ROOT, "scripts", "merge_prov_commit.py"), encoding="utf-8").read()
+        s = read(os.path.join(ROOT, "scripts", "merge_prov_commit.py"))
         self.assertIn('"--retries", type=int, default=16', s)
         self.assertIn("random.uniform", s)
 
@@ -133,17 +166,17 @@ class TestMergeCommit(unittest.TestCase):
         d = os.path.join(cls.work, "lt", "data")
         sect = [{"section": s, "name": s, "total": 10, "onsale": 10, "updated": "2026-01-01 00:00:00"}
                 for s in ("quanguo", "beijing", "shanghai")]
-        json.dump({"sections": sect, "default": "beijing", "quanguo_total": 10,
-                   "prov_total": 20, "prov_stats": {}, "updated": "2026-01-01 00:00:00",
-                   "timestamp": "2026-01-01 00:00:00"},
-                  open(os.path.join(d, "latest.json"), "w"))
-        json.dump([{"ts": "2026-01-01 00:00:00", "beijing": {"added": 1, "removed": 0, "modified": 0}}],
-                  open(os.path.join(d, "history.json"), "w"))
+        dump(os.path.join(d, "latest.json"),
+             {"sections": sect, "default": "beijing", "quanguo_total": 10,
+              "prov_total": 20, "prov_stats": {}, "updated": "2026-01-01 00:00:00",
+              "timestamp": "2026-01-01 00:00:00"})
+        dump(os.path.join(d, "history.json"),
+             [{"ts": "2026-01-01 00:00:00", "beijing": {"added": 1, "removed": 0, "modified": 0}}])
         for s in ("quanguo", "beijing", "shanghai"):
-            json.dump({"timestamp": "2026-01-01 00:00:00",
-                       "items": [{"title": s + str(i), "id": i} for i in range(10)]},
-                      open(os.path.join(d, s + ".json"), "w"))
-        json.dump({"beijing": {}, "shanghai": {}}, open(os.path.join(d, "_miss.json"), "w"))
+            dump(os.path.join(d, s + ".json"),
+                 {"timestamp": "2026-01-01 00:00:00",
+                  "items": [{"title": s + str(i), "id": i} for i in range(10)]})
+        dump(os.path.join(d, "_miss.json"), {"beijing": {}, "shanghai": {}})
         sh(["git", "config", "user.name", "t"], cwd=cls.work)
         sh(["git", "config", "user.email", "t@t"], cwd=cls.work)
         sh(["git", "add", "-A"], cwd=cls.work)
@@ -165,26 +198,26 @@ class TestMergeCommit(unittest.TestCase):
         shutil.copy(os.path.join(d, "latest.json"), p)
         shutil.copy(os.path.join(d, "history.json"), p)
         shutil.copy(os.path.join(d, "_miss.json"), p)
-        json.dump({"timestamp": "2026-12-22 00:00:00",
-                   "items": [{"title": scope + str(i), "id": i} for i in range(n)]},
-                  open(os.path.join(p, scope + ".json"), "w"))
-        latest = json.load(open(os.path.join(p, "latest.json")))
+        dump(os.path.join(p, scope + ".json"),
+             {"timestamp": "2026-12-22 00:00:00",
+              "items": [{"title": scope + str(i), "id": i} for i in range(n)]})
+        latest = json.loads(read(os.path.join(p, "latest.json")))
         for s in latest["sections"]:
             if s["section"] == scope:
                 s["total"] = n
                 s["onsale"] = n
                 s["updated"] = "2026-12-22 00:00:00"
         latest.setdefault("prov_stats", {})[scope] = {"total": n, "onsale": n, "dist": {}}
-        json.dump(latest, open(os.path.join(p, "latest.json"), "w"))
-        hist = json.load(open(os.path.join(p, "history.json")))
+        dump(os.path.join(p, "latest.json"), latest)
+        hist = json.loads(read(os.path.join(p, "history.json")))
         if extra_hist:
             hist.append({"ts": "2026-12-22 00:00:%02d" % n,
                          scope: {"added": n, "removed": 0, "modified": 0}})
-            json.dump(hist, open(os.path.join(p, "history.json"), "w"))
-            json.dump({"detail": 1}, open(os.path.join(p, "hist", "2026-12-22-00-00-%02d.json" % n), "w"))
-        miss = json.load(open(os.path.join(p, "_miss.json")))
+            dump(os.path.join(p, "history.json"), hist)
+            dump(os.path.join(p, "hist", "2026-12-22-00-00-%02d.json" % n), {"detail": 1})
+        miss = json.loads(read(os.path.join(p, "_miss.json")))
         miss[scope] = {"id:x": 2}
-        json.dump(miss, open(os.path.join(p, "_miss.json"), "w"))
+        dump(os.path.join(p, "_miss.json"), miss)
         return p
 
     def merge(self, scope, built):
@@ -199,14 +232,14 @@ class TestMergeCommit(unittest.TestCase):
         r = self.merge("beijing", b)
         self.assertEqual(r.returncode, 0, (r.stdout, r.stderr))
         d = os.path.join(self.work, "lt", "data")
-        self.assertEqual(len(json.load(open(os.path.join(d, "beijing.json")))["items"]), 11)
-        latest = json.load(open(os.path.join(d, "latest.json")))
+        self.assertEqual(len(json.loads(read(os.path.join(d, "beijing.json")))["items"]), 11)
+        latest = json.loads(read(os.path.join(d, "latest.json")))
         self.assertEqual(len(latest["sections"]), 3)
         self.assertEqual(next(s for s in latest["sections"] if s["section"] == "beijing")["total"], 11)
         self.assertEqual(latest["prov_stats"]["beijing"]["total"], 11)
-        hist = json.load(open(os.path.join(d, "history.json")))
+        hist = json.loads(read(os.path.join(d, "history.json")))
         self.assertEqual(len(hist), 2)
-        self.assertEqual(json.load(open(os.path.join(d, "_miss.json")))["beijing"], {"id:x": 2})
+        self.assertEqual(json.loads(read(os.path.join(d, "_miss.json")))["beijing"], {"id:x": 2})
 
     def test_12_second_scope_keeps_first(self):
         """另一省任务在旧基线之上合并：不能抹掉第一省的数据与历史。"""
@@ -214,17 +247,17 @@ class TestMergeCommit(unittest.TestCase):
         r = self.merge("shanghai", b)
         self.assertEqual(r.returncode, 0, (r.stdout, r.stderr))
         d = os.path.join(self.work, "lt", "data")
-        self.assertEqual(len(json.load(open(os.path.join(d, "beijing.json")))["items"]), 11)
-        self.assertEqual(len(json.load(open(os.path.join(d, "shanghai.json")))["items"]), 12)
-        latest = json.load(open(os.path.join(d, "latest.json")))
+        self.assertEqual(len(json.loads(read(os.path.join(d, "beijing.json")))["items"]), 11)
+        self.assertEqual(len(json.loads(read(os.path.join(d, "shanghai.json")))["items"]), 12)
+        latest = json.loads(read(os.path.join(d, "latest.json")))
         self.assertEqual(len(latest["sections"]), 3)
         totals = {s["section"]: s["total"] for s in latest["sections"]}
         self.assertEqual(totals, {"quanguo": 10, "beijing": 11, "shanghai": 12})
-        hist = json.load(open(os.path.join(d, "history.json")))
+        hist = json.loads(read(os.path.join(d, "history.json")))
         self.assertEqual(len(hist), 3)
         self.assertEqual(set(os.listdir(os.path.join(d, "hist"))),
                          {"2026-12-22-00-00-11.json", "2026-12-22-00-00-12.json"})
-        miss = json.load(open(os.path.join(d, "_miss.json")))
+        miss = json.loads(read(os.path.join(d, "_miss.json")))
         self.assertEqual(miss["beijing"], {"id:x": 2})
         self.assertEqual(miss["shanghai"], {"id:x": 2})
 
@@ -240,6 +273,58 @@ class TestMergeCommit(unittest.TestCase):
         latest = json.loads(r)
         self.assertEqual({s["section"]: s["total"] for s in latest["sections"]},
                          {"quanguo": 10, "beijing": 11, "shanghai": 12})
+
+
+class TestHistoryDedup(unittest.TestCase):
+    """历史去重：不同轮次相同内容必须入库；重跑只推进 ts 不得追加重复。"""
+
+    def setUp(self):
+        import merge_prov_commit as m
+        self.m = m
+        self.tmp = tempfile.mkdtemp(prefix="histdedup_")
+        self.d = os.path.join(self.tmp, "lt", "data")
+        self.art = os.path.join(self.tmp, "art")
+        os.makedirs(self.d)
+        os.makedirs(self.art)
+        self.saved = (m.ROOT, m.ART, m.git_show)
+        base = [{"ts": "2026-01-01 00:00:00",
+                 "beijing": {"added": 1, "removed": 0, "modified": 0}}]
+        with open(os.path.join(self.d, "history.json"), "w") as f:
+            json.dump(base, f)
+        m.ROOT, m.ART = self.tmp, self.art
+        m.git_show = lambda rel: json.loads(read(os.path.join(self.tmp, rel)))
+        self.base = base
+
+    def tearDown(self):
+        self.m.ROOT, self.m.ART, self.m.git_show = self.saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_merge(self, built):
+        with open(os.path.join(self.art, "history.json"), "w") as f:
+            json.dump(built, f)
+        return self.m.merge_history(self.d)
+
+    def test_31_same_content_new_round_kept(self):
+        """连续两轮同为新增 1 条：内容签名相同但不是重跑，必须保留。"""
+        built = self.base + [{"ts": "2026-01-02 00:00:00",
+                              "beijing": {"added": 1, "removed": 0, "modified": 0}}]
+        added, total = self.run_merge(built)
+        self.assertEqual((added, total), (1, 2))
+        with open(os.path.join(self.d, "history.json")) as f:
+            self.assertEqual([r["ts"] for r in json.load(f)],
+                             ["2026-01-01 00:00:00", "2026-01-02 00:00:00"])
+
+    def test_32_ts_only_roll_not_duplicated(self):
+        """管线只把上一条 ts 推进（built 不增长）：不得追加重复记录。"""
+        built = [{"ts": "2026-01-03 00:00:00",
+                  "beijing": {"added": 1, "removed": 0, "modified": 0}}]
+        added, total = self.run_merge(built)
+        self.assertEqual((added, total), (0, 1))
+
+    def test_33_distinct_change_kept(self):
+        built = self.base + [{"ts": "2026-01-04 00:00:00",
+                              "shanghai": {"added": 2, "removed": 1, "modified": 0}}]
+        self.assertEqual(self.run_merge(built), (1, 2))
 
 
 class TestPipelineParams(unittest.TestCase):

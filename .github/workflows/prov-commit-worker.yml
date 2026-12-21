@@ -1,0 +1,58 @@
+name: Province Commit Worker
+# 129 个分省抓取任务只上传产物 artifact（完全并行、零写冲突）；
+# 本工作流是唯一写入仓库的消费者，串行下载每个产物并增量合并提交。
+# GitHub concurrency 组最多保留 1 个 pending，恰好让 8 分钟一次的探测自动
+# 去重排队：正在运行的不被打断，排队的至多一个，不会出现多个汇聚器同时 push。
+on:
+  schedule:
+    - cron: "*/8 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write      # 处理成功后删除 artifact
+
+concurrency:
+  group: tariff-prov-commit
+  cancel-in-progress: false
+
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 串行汇聚提交所有分省产物
+        id: drain
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/prov_commit_worker.py --budget 1500
+
+      - name: 派生省份包同步（本轮有入库才派发）
+        if: success() && steps.drain.outputs.merged != '0'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PENDING=$(curl -fsSL --max-time 20 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/runs?per_page=5" \
+            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 1)
+          if [ "${PENDING:-1}" = "0" ]; then
+            curl -fsS --max-time 20 -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d '{"ref":"main"}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/dispatches" >/dev/null \
+              && echo "已触发 Province Pack Sync" || echo "派生同步派发失败，由定时兜底"
+          else
+            echo "省份包同步已有 ${PENDING} 个运行，跳过本次派发"
+          fi

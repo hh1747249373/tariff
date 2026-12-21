@@ -8,12 +8,14 @@
 每个任务有独立 cron（0~32 分钟错峰，UTC 每 2 小时一轮 = 北京 0/2/.../22
 十二回节拍），单板块抓取约 1~5 分钟，互不等待。
 
-架构（两次真实压测后定稿）：
-  fetch job  —— 完全并行：抓单板块 → 构建产物 → 上传 artifact
-  commit job —— job 级 concurrency 全局串行：下载 artifact →
-                scripts/merge_prov_commit.py 增量合并提交
-  129 路乐观 git push 在高并发下曾连续 16 次重试仍耗尽而失败，
-  故提交必须排队；抓取仍保持分散并行，不损失速度。
+架构（三次真实压测后定稿）：
+  prov-*.yml fetch job —— 完全并行：抓单板块 → 构建产物 → 打包上传 artifact，
+                          绝不写仓库（129 路乐观 git push 曾 16 次重试仍耗尽）。
+  prov-commit-worker.yml —— 唯一串行消费者：每 8 分钟扫描 prov-* artifact，
+                          逐个下载、调用 scripts/merge_prov_commit.py 增量合并
+                          提交、成功后删除 artifact，末尾统一派发省份包同步。
+  job 级 concurrency 串行提交方案被否定：GitHub 同组最多保留 1 个 pending，
+  后到任务会把先到的 pending 提交 job 取消。故写入仓库只保留单一消费者。
 
 用法:
   python3 scripts/gen_prov_workflows.py            # 生成到 .github/workflows/
@@ -64,6 +66,7 @@ HEAD = '''name: 分省抓取 · {op} {cname}（{scope}）
 # 分散抓取：本板块一个独立定时任务，沿用现有 {op} 抓取管线，只抓 {scope}。
 # 十二回节拍：UTC 每 2 小时第 {minute} 分钟 = 北京 0/2/.../22 整点后 {minute} 分钟，
 # 落在 90 分钟节拍窗口内；129 个任务错峰启动，单板块抓取互不等待。
+# 本任务只上传产物 artifact，写入仓库由 Province Commit Worker 串行完成。
 on:
   schedule:
     - cron: "{minute} */2 * * *"
@@ -78,12 +81,10 @@ permissions:
   contents: write
 
 jobs:
-  # ── 抓取：完全并行，各任务互不等待 ──
+  # ── 抓取 + 产物上传：完全并行，各任务互不等待，不写仓库 ──
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    outputs:
-      ready: ${{{{ steps.start.outputs.ready }}}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -110,7 +111,6 @@ jobs:
         if: steps.gate.outputs.skip != '1'
         run: |
           date -u +%s > /tmp/prov_start
-          echo "ready=1" >> "$GITHUB_OUTPUT"
 '''
 
 SCRAPE = {
@@ -160,7 +160,7 @@ SCRAPE = {
             cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
           fi
           python3 scripts/build_site.py 2>&1 | tail -40
-          # 本轮新快照随产物上传，供 commit job 写回仓库（否则下一轮
+          # 本轮新快照随产物上传，供汇聚提交器写回仓库（否则下一轮
           # 时间倒退保护会一直保留旧数据）。
           cp -f pipelines/mobile/snapshots/{scope}.json _site/data/_snapshot.json
 ''',
@@ -234,63 +234,38 @@ SCRAPE = {
 ''',
 }
 
-TAIL = '''      - name: 上传本轮产物
+# 只打包本板块必需产物：共享文件 + 本板块 json + 本轮新增历史分片 + 主站新快照。
+# 绝不整目录上传（联通 _pool.json 约 68MB，129 份会把 artifact 撑爆）。
+TAIL = '''      - name: 打包本轮产物
+        if: success() && steps.gate.outputs.skip != '1'
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          START=$(cat /tmp/prov_start)
+          STAGE=/tmp/prov_stage
+          rm -rf "$STAGE" /tmp/prov_art.tar.gz
+          mkdir -p "$STAGE/hist"
+          cp -f /tmp/prov_start "$STAGE/_prov_start"
+          for f in {scope}.json latest.json history.json history_recent.json _miss.json _snapshot.json; do
+            if [ -f "{built}/$f" ]; then cp -f "{built}/$f" "$STAGE/$f"; fi
+          done
+          # 只带本轮新写的历史详情分片，避免把全站旧分片重复上传
+          if [ -d "{built}/hist" ]; then
+            find "{built}/hist" -maxdepth 1 -name '*.json' -newermt "@$START" \\
+              -exec cp -f {{}} "$STAGE/hist/" \\;
+          fi
+          test -s "$STAGE/{scope}.json"
+          tar -czf /tmp/prov_art.tar.gz -C "$STAGE" .
+          du -h /tmp/prov_art.tar.gz
+
+      - name: 上传本轮产物（供汇聚提交器串行入库）
         if: success() && steps.gate.outputs.skip != '1'
         uses: actions/upload-artifact@v4
         with:
           name: prov-{site}-{scope}
-          path: {built}
+          path: /tmp/prov_art.tar.gz
           retention-days: 1
           if-no-files-found: error
-
-  # ── 提交：job 级并发组全局串行，129 路 push 不再互相撞车 ──
-  commit:
-    needs: fetch
-    if: needs.fetch.outputs.ready == '1'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: tariff-prov-commit
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: actions/download-artifact@v4
-        with:
-          name: prov-{site}-{scope}
-          path: /tmp/prov_built
-      - name: 增量合并提交本板块
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE"
-          python3 scripts/merge_prov_commit.py --site {site} --scope {scope} \\
-            --built /tmp/prov_built
-
-      - name: 派生省份包同步（有变更才派发）
-        if: success()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{{{ secrets.GITHUB_TOKEN }}}}
-        run: |
-          # 129 个任务不能各派一次：已有运行/排队时直接跳过，由定时兜底覆盖。
-          PENDING=$(curl -fsSL --max-time 20 \\
-            -H "Authorization: Bearer $GH_TOKEN" \\
-            -H "Accept: application/vnd.github+json" \\
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/runs?per_page=5" \\
-            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 1)
-          if [ "${{PENDING:-1}}" = "0" ]; then
-            curl -fsS --max-time 20 -X POST \\
-              -H "Authorization: Bearer $GH_TOKEN" \\
-              -H "Accept: application/vnd.github+json" \\
-              -H "Content-Type: application/json" \\
-              -d '{{"ref":"main"}}' \\
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/dispatches" >/dev/null \\
-              && echo "已触发 Province Pack Sync" || echo "派生同步派发失败，由定时兜底"
-          else
-            echo "省份包同步已有 ${{PENDING}} 个运行，跳过本次派发"
-          fi
 '''
 
 

@@ -2,6 +2,7 @@ name: 分省抓取 · 移动 全网（quanguo）
 # 分散抓取：本板块一个独立定时任务，沿用现有 移动 抓取管线，只抓 quanguo。
 # 十二回节拍：UTC 每 2 小时第 0 分钟 = 北京 0/2/.../22 整点后 0 分钟，
 # 落在 90 分钟节拍窗口内；129 个任务错峰启动，单板块抓取互不等待。
+# 本任务只上传产物 artifact，写入仓库由 Province Commit Worker 串行完成。
 on:
   schedule:
     - cron: "0 */2 * * *"
@@ -16,12 +17,10 @@ permissions:
   contents: write
 
 jobs:
-  # ── 抓取：完全并行，各任务互不等待 ──
+  # ── 抓取 + 产物上传：完全并行，各任务互不等待，不写仓库 ──
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    outputs:
-      ready: ${{ steps.start.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,7 +47,6 @@ jobs:
         if: steps.gate.outputs.skip != '1'
         run: |
           date -u +%s > /tmp/prov_start
-          echo "ready=1" >> "$GITHUB_OUTPUT"
       - run: pip install pycryptodome
         if: steps.gate.outputs.skip != '1'
 
@@ -95,63 +93,36 @@ jobs:
             cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
           fi
           python3 scripts/build_site.py 2>&1 | tail -40
-          # 本轮新快照随产物上传，供 commit job 写回仓库（否则下一轮
+          # 本轮新快照随产物上传，供汇聚提交器写回仓库（否则下一轮
           # 时间倒退保护会一直保留旧数据）。
           cp -f pipelines/mobile/snapshots/quanguo.json _site/data/_snapshot.json
-      - name: 上传本轮产物
+      - name: 打包本轮产物
+        if: success() && steps.gate.outputs.skip != '1'
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          START=$(cat /tmp/prov_start)
+          STAGE=/tmp/prov_stage
+          rm -rf "$STAGE" /tmp/prov_art.tar.gz
+          mkdir -p "$STAGE/hist"
+          cp -f /tmp/prov_start "$STAGE/_prov_start"
+          for f in quanguo.json latest.json history.json history_recent.json _miss.json _snapshot.json; do
+            if [ -f "_site/data/$f" ]; then cp -f "_site/data/$f" "$STAGE/$f"; fi
+          done
+          # 只带本轮新写的历史详情分片，避免把全站旧分片重复上传
+          if [ -d "_site/data/hist" ]; then
+            find "_site/data/hist" -maxdepth 1 -name '*.json' -newermt "@$START" \
+              -exec cp -f {} "$STAGE/hist/" \;
+          fi
+          test -s "$STAGE/quanguo.json"
+          tar -czf /tmp/prov_art.tar.gz -C "$STAGE" .
+          du -h /tmp/prov_art.tar.gz
+
+      - name: 上传本轮产物（供汇聚提交器串行入库）
         if: success() && steps.gate.outputs.skip != '1'
         uses: actions/upload-artifact@v4
         with:
           name: prov-mobile-quanguo
-          path: _site/data
+          path: /tmp/prov_art.tar.gz
           retention-days: 1
           if-no-files-found: error
-
-  # ── 提交：job 级并发组全局串行，129 路 push 不再互相撞车 ──
-  commit:
-    needs: fetch
-    if: needs.fetch.outputs.ready == '1'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: tariff-prov-commit
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: actions/download-artifact@v4
-        with:
-          name: prov-mobile-quanguo
-          path: /tmp/prov_built
-      - name: 增量合并提交本板块
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE"
-          python3 scripts/merge_prov_commit.py --site mobile --scope quanguo \
-            --built /tmp/prov_built
-
-      - name: 派生省份包同步（有变更才派发）
-        if: success()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # 129 个任务不能各派一次：已有运行/排队时直接跳过，由定时兜底覆盖。
-          PENDING=$(curl -fsSL --max-time 20 \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/runs?per_page=5" \
-            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 1)
-          if [ "${PENDING:-1}" = "0" ]; then
-            curl -fsS --max-time 20 -X POST \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Content-Type: application/json" \
-              -d '{"ref":"main"}' \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/prov-pack-sync.yml/dispatches" >/dev/null \
-              && echo "已触发 Province Pack Sync" || echo "派生同步派发失败，由定时兜底"
-          else
-            echo "省份包同步已有 ${PENDING} 个运行，跳过本次派发"
-          fi

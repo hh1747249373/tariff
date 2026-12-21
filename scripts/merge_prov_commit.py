@@ -195,7 +195,12 @@ def merge_history(data_dir):
         built = []
 
     base_ts = {str(r.get("ts") or "") for r in base if isinstance(r, dict)}
-    base_sig = {hist_sig(r) for r in base if isinstance(r, dict)}
+    # 管线「本轮变化与上一条完全相同」时不 append，只把上一条的 ts 推进；
+    # 这时 built 长度与 base 相同，且只有最后一条内容签名相同。用全库内容
+    # 签名集合会把「不同轮次恰好相同的真实变化」误判为重跑而永久丢弃
+    # （例如连续两轮同为新增 1 条），故必须同时满足这两个条件才抑制。
+    last_sig = hist_sig(base[-1]) if base and isinstance(base[-1], dict) else None
+    ts_only_roll = len(built) <= len(base)
     fresh = []
     for r in built:
         if not isinstance(r, dict):
@@ -203,12 +208,10 @@ def merge_history(data_dir):
         ts = str(r.get("ts") or "")
         if ts in base_ts:
             continue
-        sig = hist_sig(r)
-        if sig in base_sig:          # 管线「本轮变化与上一条完全相同」只推进 ts
+        if ts_only_roll and hist_sig(r) == last_sig:
             continue
         fresh.append(r)
         base_ts.add(ts)
-        base_sig.add(sig)
 
     online_ts = {str(r.get("ts") or "") for r in online if isinstance(r, dict)}
     added = 0

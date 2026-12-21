@@ -37,8 +37,10 @@ EXPECTED_CRON = "0 */2 * * *"
 CATEGORIES = [
     ("A 四站整站兜底节拍", "每日 12 回，北京 0/2/4/.../22 整点；分散链路停摆时才全量抓取",
      list(FETCH_WORKFLOWS)),
-    ("A2 分省分散抓取", "129 个独立定时任务，0~32 分钟错峰；单板块增量合并提交",
+    ("A2 分省分散抓取", "129 个独立定时任务，0~32 分钟错峰；只抓取并上传产物，不写仓库",
      PROV_FILES),
+    ("A3 分省产物汇聚提交", "每 8 分钟探测，唯一串行消费者；增量合并入库后统一派发省份包同步",
+     ["prov-commit-worker.yml"]),
     ("B 自续心跳与兜底", "无独立 cron；只在节拍窗口内补触发，不产生额外抓取轮次",
      ["mobile-heartbeat.yml", "ops-heartbeat.yml", "build-watchdog.yml"]),
     ("C 派生同步", "跟随抓取产物 / 事件触发，不决定抓取开始时间",
@@ -143,11 +145,30 @@ def main():
         prov_minutes.append(int(cs[0].split()[0]))
         src = open(p, encoding="utf-8").read()
         for token, why in (("7200", "2 小时槽边界"), ("5400", "90 分钟节拍窗口"),
-                           ("merge_prov_commit.py", "增量合并提交")):
+                           ("prov_art.tar.gz", "本板块产物打包"),
+                           ("actions/upload-artifact@v4", "产物上传")):
             if token not in src:
                 errors.append("%s 缺 %s（%s）" % (f, token, why))
+        if "merge_prov_commit.py" in src:
+            errors.append("%s 不应直接提交（写入仓库只允许汇聚提交器）" % f)
     if prov_minutes and set(prov_minutes) != set(range(0, 33)):
         errors.append("分省 cron 错峰分钟应覆盖 0~32，实为 %s" % sorted(set(prov_minutes)))
+
+    # 汇聚提交器：唯一串行写入者，节拍与串行组必须固定
+    wp = os.path.join(WF_DIR, "prov-commit-worker.yml")
+    if not os.path.isfile(wp):
+        errors.append("缺汇聚提交器 prov-commit-worker.yml")
+    else:
+        wcs = crons(wp)
+        if wcs != ["*/8 * * * *"]:
+            errors.append("prov-commit-worker.yml cron 应为 */8 * * * *，实为 %s" % wcs)
+        wsrc = open(wp, encoding="utf-8").read()
+        for token, why in (("tariff-prov-commit", "全局串行并发组"),
+                           ("prov_commit_worker.py", "串行汇聚脚本"),
+                           ("actions: write", "删除 artifact 权限"),
+                           ("prov-pack-sync.yml", "派生省份包同步")):
+            if token not in wsrc:
+                errors.append("prov-commit-worker.yml 缺 %s（%s）" % (token, why))
 
     if args.markdown:
         print("| 工作流 | 类别 | cron(UTC) | 其它触发 |")

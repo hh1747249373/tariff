@@ -49,11 +49,11 @@ jobs:
               echo "[$wf] active"
             fi
           done
-          # 分省分散抓取的 129 个定时任务：GitHub 会停用长期无活动的工作流，
-          # 这里按 name 前缀批量恢复（一次列表 API，不逐个查询）。
+          # 分省分散抓取的 129 个定时任务 + 汇聚提交器：GitHub 会停用长期
+          # 无活动的工作流，这里按 name 批量恢复（一次列表 API，不逐个查询）。
           for page in 1 2; do
             gh api "repos/${GITHUB_REPOSITORY}/actions/workflows?per_page=100&page=$page" 2>/dev/null \
-              | jq -r '.workflows[]? | select(.name | startswith("分省抓取")) | select(.state != "active") | .id' \
+              | jq -r '.workflows[]? | select((.name | startswith("分省抓取")) or .name == "Province Commit Worker") | select(.state != "active") | .id' \
               | while read -r WID; do
                   [ -n "$WID" ] || continue
                   echo "[分省工作流 $WID] 非 active，自动启用"
