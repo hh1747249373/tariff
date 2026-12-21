@@ -27,6 +27,7 @@ import argparse
 import datetime
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -326,7 +327,7 @@ def main():
     ap.add_argument("--scope", required=True)
     ap.add_argument("--built", required=True, help="本轮抓取产物目录")
     ap.add_argument("--start-file", default="", help="抓取开始 epoch 文件")
-    ap.add_argument("--retries", type=int, default=8)
+    ap.add_argument("--retries", type=int, default=16)
     args = ap.parse_args()
 
     rel_dir, offset_hours, is_mobile = SITES[args.site]
@@ -354,7 +355,8 @@ def main():
                 return 0
         except Exception as e:
             print("[warn] 第 %d 次合并异常：%s" % (i, e))
-        time.sleep(3 + i * 2)
+        # 抖动退避：多个省份任务同时冲突时避免同步重试再次撞车
+        time.sleep(2 + min(i, 8) * 2 + random.uniform(0, 4))
     print("::error::连续 %d 次提交均失败" % args.retries)
     return 1
 
