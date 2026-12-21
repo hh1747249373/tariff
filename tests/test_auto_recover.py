@@ -456,6 +456,26 @@ class TestRepoConsistency(unittest.TestCase):
         cs = rd(os.path.join(ROOT, "scripts", "check_schedule.py"))
         self.assertIn('"auto-recover.yml"', cs)
 
+    def test_06_multichannel_wakeup_no_cycle(self):
+        import yaml
+        def on_of(q):
+            with open(q, encoding="utf-8") as f:
+                d = yaml.safe_load(f) or {}
+            return d.get("on", d.get(True)) or {}
+        arw = os.path.join(ROOT, ".github", "workflows", "auto-recover.yml")
+        wdw = os.path.join(ROOT, ".github", "workflows", "build-watchdog.yml")
+        a_on, w_on = on_of(arw), on_of(wdw)
+        a_ws = (a_on.get("workflow_run") or {}).get("workflows") or []
+        w_ws = (w_on.get("workflow_run") or {}).get("workflows") or []
+        self.assertIn("Province Commit Worker", a_ws)
+        self.assertIn("Ops Heartbeat", a_ws)
+        self.assertIn("Province Commit Worker", w_ws)
+        # 两条守护链不能互相 workflow_run 触发，否则形成无限循环
+        self.assertNotIn("Build Watchdog", a_ws)
+        self.assertNotIn("Auto Recover", a_ws)
+        self.assertNotIn("Auto Recover", w_ws)
+        self.assertEqual((a_on.get("schedule") or [{}])[0].get("cron"), "*/10 * * * *")
+
     def test_05_drill_mode(self):
         with open(os.path.join(ROOT, "scripts", "auto_recover.py"),
                   encoding="utf-8") as f:

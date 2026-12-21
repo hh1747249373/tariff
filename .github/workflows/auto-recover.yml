@@ -10,6 +10,20 @@ name: Auto Recover
 on:
   schedule:
     - cron: "*/10 * * * *"
+  # 多通道唤醒：GitHub 会跳过/延迟高负载仓库的 schedule（实测看门狗曾静默
+  # 近 2 小时）。挂在这些由分省产物与心跳驱动的高频链路上，任一链路活动
+  # 都会拉起一次巡检；concurrency 组天然去重，不会产生并行写入。
+  # 注意：不挂 Build Watchdog / Auto Recover 自身，避免守护链互触发成环。
+  workflow_run:
+    workflows:
+      - "Province Commit Worker"
+      - "Fetch Status"
+      - "History Day Packs & Version Days"
+      - "Province Pack Sync"
+      - "New Online Sync"
+      - "Mobile Heartbeat"
+      - "Ops Heartbeat"
+    types: [completed]
   workflow_dispatch:
     inputs:
       deep:

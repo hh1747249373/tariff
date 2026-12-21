@@ -15,6 +15,15 @@ on:
       - "Unicom Fetch & Build"
       - "Telecom Fetch & Build"
       - "GB Fetch & Build"
+      # 四家整站 build 已让位给分省链路、极少运行；仅靠它们会让看门狗
+      # 退化成 15 分钟 schedule，高负载时被跳过（实测静默近 2 小时）。
+      # 追加由分省产物/心跳驱动的高频链路作为唤醒源，不挂 Auto Recover
+      # 自身，避免两条守护链互相 workflow_run 触发成环。
+      - "Province Commit Worker"
+      - "Fetch Status"
+      - "Province Pack Sync"
+      - "Mobile Heartbeat"
+      - "Ops Heartbeat"
     types: [completed]
   workflow_dispatch:
 
