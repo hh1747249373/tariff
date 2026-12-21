@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""定时任务归类清单 + 四站「北京时间 0/4/8/12/16/20 六回」节拍校验。
+"""定时任务归类清单 + 四站「北京时间 0/2/4/6/8/10/12/14/16/18/20/22 十二回」节拍校验。
 
-背景：2026-12-20 起四站抓取统一为每日 6 回，从北京时间 0 时开始，
-严格按 0/4/8/12/16/20 整点执行。GitHub Actions cron 用 UTC，8 小时
+背景：2026-12-21 起四站抓取统一为每日 12 回，从北京时间 0 时开始，
+严格按 0/2/4/6/8/10/12/14/16/18/20/22 整点执行。GitHub Actions cron 用 UTC，8 小时
 时区偏移整除 4 小时，因此 UTC 每 4 小时整点 = 北京 8/12/16/20/0/4，
-与要求的集合完全一致；UTC 4 小时槽边界（epoch % 14400 == 0）即北京
-0/4/8/12/16/20 整点，闸门据此判定。
+与要求的集合完全一致；UTC 2 小时槽边界（epoch % 7200 == 0）即北京
+0/2/4/.../22 整点，闸门据此判定。
 
 用法:
   python3 scripts/check_schedule.py            # 打印归类清单 + 校验结果
@@ -22,26 +22,27 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WF_DIR = os.path.join(ROOT, ".github", "workflows")
 
-# 四站抓取主链路：必须严格 6 回
+# 四站抓取主链路：必须严格 12 回
 FETCH_WORKFLOWS = ("mobile-build.yml", "unicom-build.yml",
                    "telecom-build.yml", "gb-build.yml")
-EXPECTED_CRON = "0 */4 * * *"
+EXPECTED_CRON = "0 */2 * * *"
 
 # 归类：类别 → (说明, 文件名列表/匹配)
 CATEGORIES = [
-    ("A 四站抓取节拍", "每日 6 回，北京 0/4/8/12/16/20 整点；四站并行启动",
+    ("A 四站抓取节拍", "每日 12 回，北京 0/2/4/.../22 整点；四站并行启动",
      list(FETCH_WORKFLOWS)),
     ("B 自续心跳与兜底", "无独立 cron；只在节拍窗口内补触发，不产生额外抓取轮次",
      ["mobile-heartbeat.yml", "ops-heartbeat.yml", "build-watchdog.yml"]),
     ("C 派生同步", "跟随抓取产物 / 事件触发，不决定抓取开始时间",
      ["fetch-status.yml", "history-pack-sync.yml", "bundle-sync.yml",
-      "zip-sync.yml", "announce-sync.yml", "dingtalk-summary.yml"]),
+      "zip-sync.yml", "announce-sync.yml", "dingtalk-summary.yml",
+      "line-sync.yml"]),
     ("D 监控报告与手动工具", "一次性/手动，不属于抓取节拍",
      ["log-report.yml", "deploy-lines.yml", "backfill-removed-details.yml",
       "backfill_removed.yml", "verify-backfill.yml"]),
 ]
 
-BEIJING_SLOTS = (0, 4, 8, 12, 16, 20)
+BEIJING_SLOTS = tuple(range(0, 24, 2))
 
 
 def load_on(path):
@@ -114,9 +115,9 @@ def main():
             errors.append("%s UTC 小时 %s 换算北京为 %s，与 %s 不符"
                           % (f, sorted(hours), bj, list(BEIJING_SLOTS)))
         src = open(p, encoding="utf-8").read()
-        for token, why in (("14400", "4 小时槽边界"), ("5400", "90 分钟节拍窗口"),
-                           ("10800" if f != "mobile-build.yml" else "节拍校验通过",
-                            "3 小时新鲜度阈值" if f != "mobile-build.yml" else "节拍闸门")):
+        for token, why in (("7200", "2 小时槽边界"), ("5400", "90 分钟节拍窗口"),
+                           ("7200" if f != "mobile-build.yml" else "节拍校验通过",
+                            "2 小时新鲜度阈值" if f != "mobile-build.yml" else "节拍闸门")):
             if token not in src:
                 errors.append("%s 缺 %s（%s）" % (f, token, why))
 
@@ -134,10 +135,10 @@ def main():
             if f in files:
                 c = ", ".join(crons(os.path.join(WF_DIR, f))) or "无 schedule"
                 print("    - %-32s %s" % (f, c))
-    print("\n[六回节拍换算]")
-    print("  UTC 0/4/8/12/16/20 → 北京 8/12/16/20/0/4 = 要求集合 0/4/8/12/16/20")
-    print("  北京时间每日从 0 时开始（UTC 前一日 16:00），一天 6 回")
-    print("  epoch % 14400 == 0 即北京 0/4/8/12/16/20 整点")
+    print("\n[十二回节拍换算]")
+    print("  UTC 0/2/.../22 → 北京 8/10/.../6 = 要求集合 0/2/.../22")
+    print("  北京时间每日从 0 时开始（UTC 前一日 16:00），一天 12 回")
+    print("  epoch % 7200 == 0 即北京 0/2/4/.../22 整点")
 
     if errors:
         print("\n发现 %d 处不一致：" % len(errors))

@@ -25,10 +25,10 @@ on:
   # 仅 2 次真正跑完），兜底形同虚设。改由本工作流自续期 + build-watchdog 保活，
   # 与 ops-heartbeat.yml 的已验证做法一致。
   workflow_dispatch:
-  # 不再挂 schedule：4 小时定时轮会与 100 分钟自续期点撞车，
+  # 不再挂 schedule：2 小时定时轮会与 100 分钟自续期点撞车，
   # 同组 cancel-in-progress 把刚续期的心跳直接取消（运行记录里成片 cancelled）。
   # 冷启动/断链兜底交给 Build Watchdog 的「心跳保活」（每 15 分钟检查一次），
-  # 比 4 小时一次的 schedule 更及时且不会重复拉起。
+  # 比 2 小时一次的 schedule 更及时且不会重复拉起。
 
 permissions:
   actions: write
@@ -54,18 +54,18 @@ jobs:
         run: |
           set -e
           DEADLINE=$(( $(date -u +%s) + 100 * 60 ))
-          # 六回节拍：北京时间每日 0/4/8/12/16/20 整点（UTC 4 小时槽边界）。
+          # 十二回节拍：北京时间每日 0/2/4/6/8/10/12/14/16/18/20/22 整点（UTC 2 小时槽边界）。
           # 心跳不再按「数据年龄 110 分钟」自行决定抓取时刻，而是睡到下一个
-          # 节拍点后 1 分钟检查；cron 轮次没来才补派，保证一天严格 6 回且
-          # 开始时刻始终落在 0/4/8/12/16/20。
-          SLOT=14400
+          # 节拍点后 1 分钟检查；cron 轮次没来才补派，保证一天严格 12 回且
+          # 开始时刻始终落在 0/2/4/6/8/10/12/14/16/18/20/22。
+          SLOT=7200
           WINDOW=5400
           MIN_GAP=1200
           ATTEMPTED=0
 
           # 循环中途任何一次 gh api 失败都会被 set -e 直接终止脚本，而续期在脚本
           # 末尾，于是心跳链彻底断掉（2026-11-06 实测断链，靠 schedule 与看门狗
-          # 才补上，空窗 4 小时）。这里统一走重试封装，并用 EXIT trap 兜底续期。
+          # 才补上，空窗 2 小时）。这里统一走重试封装，并用 EXIT trap 兜底续期。
           # 统一走 curl：runner 上 gh CLI 曾整体失败（错误被吞掉，心跳永远判定
           # 「有运行在跑」而空转，数据被卡住数小时）。curl 失败可见、可重试。
           api() {
@@ -130,7 +130,7 @@ jobs:
             printf '%s' "$j" | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length'
           }
 
-          # 下一个 UTC 4 小时槽边界（= 北京 0/4/8/12/16/20 整点）后 1 分钟唤醒。
+          # 下一个 UTC 2 小时槽边界（= 北京 0/2/4/6/8/10/12/14/16/18/20/22 整点）后 1 分钟唤醒。
           seconds_to_slot() {
             local now; now=$(date -u +%s)
             echo $(( SLOT - now % SLOT + 60 ))
@@ -154,7 +154,7 @@ jobs:
             SLEEP=$(seconds_to_slot)
             if [ "$ATTEMPTED" = "1" ] && [ "$SLEEP" -lt "$MIN_GAP" ]; then SLEEP=$MIN_GAP; fi
             if [ "$SLEEP" -gt "$LEFT" ]; then SLEEP=$LEFT; fi
-            echo "=== 睡眠 $((SLEEP/60)) 分钟至下一个六回节拍 $(date -u -d "+$SLEEP seconds" +%FT%TZ) ==="
+            echo "=== 睡眠 $((SLEEP/60)) 分钟至下一个十二回节拍 $(date -u -d "+$SLEEP seconds" +%FT%TZ) ==="
             sleep "$SLEEP"
             if [ "$(date -u +%s)" -ge "$DEADLINE" ]; then break; fi
 
@@ -167,7 +167,7 @@ jobs:
             ACTIVE=$(count_active)
             if [ "$ACTIVE" = "0" ]; then
               if api_post "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/mobile-build.yml/dispatches"; then
-                echo "已按六回节拍触发抓取 $(date -u +%FT%TZ)（距整点 $((SINCE/60)) 分钟）"
+                echo "已按十二回节拍触发抓取 $(date -u +%FT%TZ)（距整点 $((SINCE/60)) 分钟）"
               else
                 echo "::warning::触发抓取失败，等下一轮循环或兜底任务补上"
               fi

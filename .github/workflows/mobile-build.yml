@@ -4,9 +4,9 @@ name: Mobile Fetch & Build
 
 on:
   schedule:
-    # 北京时间每日 0/4/8/12/16/20 六回（cron 用 UTC，8 小时偏移整除 4 小时，
-    # 故 UTC 0/4/8/12/16/20 整点恰好等于北京 8/12/16/20/0/4 整点，集合一致）。
-    - cron: "0 */4 * * *"    # UTC 每 4 小时整点 = 北京 0/4/8/12/16/20
+    # 北京时间每日 0/2/4/6/8/10/12/14/16/18/20/22 十二回（cron 用 UTC，8 小时偏移整除 4 小时，
+    # 故 UTC 0/2/4/6/8/10/12/14/16/18/20/22 整点恰好等于北京 8/12/16/20/0/4 整点，集合一致）。
+    - cron: "0 */2 * * *"    # UTC 每 2 小时整点 = 北京 0/2/4/6/8/10/12/14/16/18/20/22
   workflow_dispatch:
     inputs:
       force:
@@ -31,7 +31,7 @@ concurrency:
   # 与 dingtalk-summary.yml 共用同一 group：两个 workflow 都会跑 build_site.py，
   # 必须互斥排队，否则并发写会让 history.json 的 ts 与 data/hist 分片文件名错位。
   # 围栏优先：下架复查必须完整跑完，不能被下一轮定时任务取消。
-  # 单轮硬超时 115 分钟，小于 4 小时调度间隔；即使平台侧异常，Build Watchdog
+  # 单轮硬超时 105 分钟，小于 2 小时调度间隔；即使平台侧异常，Build Watchdog
   # 仍会取消超过 2 小时的僵尸运行，因此这里改为排队而不是取消。
   group: tariff-build
   cancel-in-progress: false
@@ -78,17 +78,17 @@ jobs:
         run: |
           set -e
           date -u +%s > /tmp/scrape_start
-          # 六回节拍闸门：UTC 4 小时边界 = 北京 0/4/8/12/16/20 整点。
+          # 十二回节拍闸门：UTC 2 小时边界 = 北京 0/2/4/6/8/10/12/14/16/18/20/22 整点。
           # 距最近节拍超过 90 分钟（平台延迟窗口）的派发一律跳过，
-          # 保证一天严格 6 回；跳过时保留 scrape_start 使产物门禁判 NEW=0。
-          SINCE=$(( $(date -u +%s) % 14400 ))
+          # 保证一天严格 12 回；跳过时保留 scrape_start 使产物门禁判 NEW=0。
+          SINCE=$(( $(date -u +%s) % 7200 ))
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
-            echo "=== force=true：忽略六回节拍窗口，强制执行全量抓取（距最近节拍 $((SINCE/60)) 分钟）==="
+            echo "=== force=true：忽略十二回节拍窗口，强制执行全量抓取（距最近节拍 $((SINCE/60)) 分钟）==="
           elif [ "$SINCE" -gt 5400 ]; then
-            echo "非六回节拍窗口（距最近节拍 $((SINCE/60)) 分钟），本轮跳过抓取"
+            echo "非十二回节拍窗口（距最近节拍 $((SINCE/60)) 分钟），本轮跳过抓取"
             exit 0
           else
-            echo "=== 节拍校验通过：距最近北京时间 0/4/8/12/16/20 整点 $((SINCE/60)) 分钟 ==="
+            echo "=== 节拍校验通过：距最近北京时间 0/2/4/6/8/10/12/14/16/18/20/22 整点 $((SINCE/60)) 分钟 ==="
           fi
           cd pipelines/mobile
           # ── 抓取模式 ──
@@ -435,13 +435,13 @@ jobs:
             echo "$n"
           }
           # 四站已改为各自独立 cron 同分钟并行；此处只做节拍窗口内的补发兜底，
-          # 不额外产生抓取轮次。UTC 4 小时槽边界 = 北京 0/4/8/12/16/20 整点。
-          SINCE=$(( $(date -u +%s) % 14400 ))
+          # 不额外产生抓取轮次。UTC 2 小时槽边界 = 北京 0/2/4/6/8/10/12/14/16/18/20/22 整点。
+          SINCE=$(( $(date -u +%s) % 7200 ))
           if [ "$SINCE" -gt 5400 ]; then
-            echo "非六回节拍窗口（距整点 $((SINCE/60)) 分钟），不派发三家子站"
+            echo "非十二回节拍窗口（距整点 $((SINCE/60)) 分钟），不派发三家子站"
             exit 0
           fi
-          # 数据够旧才派发：阈值 3 小时 ≈ 4 小时节拍留余量，避免刚更新过又派一轮。
+          # 数据够旧才派发：阈值 2 小时 ≈ 2 小时节拍留余量，避免刚更新过又派一轮。
           data_age() {
             local key=$1 dir u ts
             case "$key" in
@@ -463,7 +463,7 @@ jobs:
               continue
             fi
             age=$(data_age "${wf%-build}")
-            if [ "$age" -lt 10800 ]; then
+            if [ "$age" -lt 7200 ]; then
               echo "[$wf] 数据距今 $((age/60)) 分钟，仍然新鲜（<3 小时），本轮跳过"
               continue
             fi
