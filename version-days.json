@@ -1,12 +1,12 @@
 {
-  "latest": "b8581503",
+  "latest": "cc9588ef",
   "day": "20261221",
-  "updated": "2026-12-21 17:18:18",
+  "updated": "2026-12-21 18:08:48",
   "days": [
     {
       "day": "20261221",
-      "hash": "b8581503",
-      "ver": "20261221T091818",
+      "hash": "cc9588ef",
+      "ver": "20261221T100848",
       "packs": {
         "mobile": {
           "file": "data/hpacks/day-20261221.json.gz",
@@ -22,7 +22,7 @@
         },
         "gb": {
           "file": "gd/data/hpacks/day-20261221.json.gz",
-          "hash": "8c6210dd"
+          "hash": "d1f3a980"
         }
       }
     },
