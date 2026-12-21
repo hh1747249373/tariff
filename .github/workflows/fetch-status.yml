@@ -50,6 +50,7 @@ jobs:
           import datetime
           import json
           import os
+          import time
           import urllib.request
 
           REPO = os.environ["GITHUB_REPOSITORY"]
@@ -165,9 +166,28 @@ jobs:
           }
           if sha:
               body["sha"] = sha
-          github(path, "application/vnd.github+json", "PUT",
-                 json.dumps(body).encode("utf-8"))
-          print("已提交 data/fetch_status.json")
+          # 分省分散抓取（129 个单板块任务并行提交）让 Contents API 的 sha
+          # 极易过期返回 409 Conflict；此前一次冲突就让状态汇总整轮失败。
+          # 冲突后重取 sha 再 PUT，最多 10 次；内容已被别的运行写成相同值则跳过。
+          for attempt in range(10):
+              try:
+                  github(path, "application/vnd.github+json", "PUT",
+                         json.dumps(body).encode("utf-8"))
+                  print("已提交 data/fetch_status.json")
+                  break
+              except Exception as exc:
+                  if "409" not in str(exc) or attempt == 9:
+                      raise
+                  print("[warn] 409 写入冲突，重取 sha 后重试 (%d/10)" % (attempt + 1))
+                  try:
+                      old2, sha2 = get_json_file(path)
+                      if json.dumps(old2, ensure_ascii=False, indent=1) == payload:
+                          print("状态已被其它运行写成相同值，跳过提交")
+                          break
+                      body["sha"] = sha2
+                  except Exception:
+                      body.pop("sha", None)
+                  time.sleep(1 + attempt * 0.8)
           PY
 
       - name: 触发变化历史小包同步

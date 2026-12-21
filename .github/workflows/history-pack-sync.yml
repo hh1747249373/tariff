@@ -125,9 +125,12 @@ jobs:
           HASH="$(python3 -c "import json;print(json.load(open('framework.json'))['hash'])")"
           git commit -q -m "chore(hist-packs): 四站变化历史小包 + 30天版本号台账 $HASH"
           PUSHED=0
-          for i in 1 2 3 4 5; do
+          # 分省分散抓取后每 2 小时有 129 次单板块提交，派生同步的 push
+          # 极易撞上并发写：5 次重试曾连续耗尽并让本工作流失败（19:42、19:45）。
+          # 提高到 12 次并加抖动退避，让汇总产物最终一致地追上抓取节拍。
+          for i in $(seq 1 12); do
             if git push origin main; then echo "已推送 $HASH"; PUSHED=1; break; fi
-            echo "[warn] push 失败，重新对齐后重试 ($i/5)"
+            echo "[warn] push 失败，重新对齐后重试 ($i/12)"
             git fetch origin main
             git reset --hard FETCH_HEAD
             python3 scripts/build_history_packs.py
@@ -143,6 +146,6 @@ jobs:
             BAD="$(git diff --cached --name-only | grep -vE '^(framework\.json|site-bundle\.json|site-bundle\.zip|version-days\.json|(index\.html|lt/index\.html|dx/index\.html|gd/index\.html)|((lt|dx|gd)/)?data/hpacks/)' || true)"
             if [ -n "$BAD" ]; then echo "::error::重试时检测到非预期文件，已中止"; echo "$BAD"; exit 1; fi
             git commit -q -m "chore(hist-packs): 四站变化历史小包 retry$i" || true
-            sleep 8
+            sleep $((6 + RANDOM % 9))
           done
           [ "$PUSHED" -eq 1 ] || { echo "::error::多次推送失败"; exit 1; }
