@@ -75,6 +75,26 @@ class TestProvWorkflows(unittest.TestCase):
         self.assertIn("--built lt/data", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("unicom-poolgz-", EXPECTED["prov-unicom-beijing.yml"])
         self.assertIn("pip install pycryptodome", EXPECTED["prov-telecom-beijing.yml"])
+        self.assertIn("pip install pycryptodome", EXPECTED["prov-mobile-beijing.yml"])
+        self.assertIn("本板块快照新鲜度门禁", EXPECTED["prov-mobile-beijing.yml"])
+        self.assertIn("set -eo pipefail", EXPECTED["prov-mobile-beijing.yml"])
+        self.assertIn("set -eo pipefail", EXPECTED["prov-telecom-beijing.yml"])
+
+    def test_07_legacy_full_build_stands_down(self):
+        """四家整站工作流在分散链路正常时必须让位，避免整目录覆盖。"""
+        for f, op in (("mobile-build.yml", "移动"), ("unicom-build.yml", "联通"),
+                      ("telecom-build.yml", "电信"), ("gb-build.yml", "广电")):
+            s = open(os.path.join(WF, f), encoding="utf-8").read()
+            self.assertIn("分省分散抓取接管检测", s, f)
+            self.assertIn('startswith("分省抓取 · %s")' % op, s, f)
+        wd = open(os.path.join(WF, "build-watchdog.yml"), encoding="utf-8").read()
+        self.assertIn('startswith("分省抓取")', wd)
+        self.assertIn("45 minutes ago", wd)
+
+    def test_08_merge_retry_budget(self):
+        s = open(os.path.join(ROOT, "scripts", "merge_prov_commit.py"), encoding="utf-8").read()
+        self.assertIn('"--retries", type=int, default=16', s)
+        self.assertIn("random.uniform", s)
 
     def test_06_check_schedule(self):
         out = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "check_schedule.py"),
