@@ -1111,12 +1111,19 @@ def main():
             except Exception:
                 pass
         blobs[LEDGER] = json.dumps(ledger, ensure_ascii=False, indent=2).encode()
-    try:
-        api.put(blobs=blobs, message="chore(autorecover): 巡检 %s（动作 %d，未解决 %d）" %
-                (iso(now), len(results), len(unresolved)))
-    except Exception as e:
-        print("[warn] 状态写入失败（不影响本轮恢复动作）: %s" % str(e)[:160], flush=True)
-        obs["errors"].append("状态写入失败: %s" % str(e)[:120])
+    # 写节流：完全健康且无动作时，每小时才落一次状态心跳。
+    # 避免每 10 分钟制造一个提交、与分省/派生同步抢 HEAD，进一步降低写冲突。
+    need_write = (bool(results) or bool(unresolved) or bool(obs["errors"]) or
+                  led_changed or now - float(status.get("last_run_epoch") or 0) >= 3600)
+    if need_write:
+        try:
+            api.put(blobs=blobs, message="chore(autorecover): 巡检 %s（动作 %d，未解决 %d）" %
+                    (iso(now), len(results), len(unresolved)))
+        except Exception as e:
+            print("[warn] 状态写入失败（不影响本轮恢复动作）: %s" % str(e)[:160], flush=True)
+            obs["errors"].append("状态写入失败: %s" % str(e)[:120])
+    else:
+        print("[状态] 健康且无动作，本轮跳过状态写入（每小时一次心跳）", flush=True)
 
     health = report(st, obs, actions, results, unresolved, obs["errors"], as_json=args.json)
     write_summary(obs, results, unresolved, health)
