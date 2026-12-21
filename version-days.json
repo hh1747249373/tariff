@@ -1,16 +1,16 @@
 {
-  "latest": "f1ca305d",
+  "latest": "caee3937",
   "day": "20261222",
-  "updated": "2026-12-22 05:49:13",
+  "updated": "2026-12-22 06:24:01",
   "days": [
     {
       "day": "20261222",
-      "hash": "f1ca305d",
-      "ver": "20261221T214913",
+      "hash": "caee3937",
+      "ver": "20261221T222401",
       "packs": {
         "mobile": {
           "file": "data/hpacks/day-20261222.json.gz",
-          "hash": "04666336"
+          "hash": "ef8d48f0"
         },
         "unicom": {
           "file": "lt/data/hpacks/day-20261222.json.gz",
