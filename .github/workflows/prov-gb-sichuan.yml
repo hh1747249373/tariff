@@ -54,7 +54,7 @@ jobs:
           GB_SCOPE_WORKERS: "1"
           GB_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u gb_pipeline.py --prev-dir ../gd/data --out-dir ../gd/data --scopes sichuan 2>&1
       - name: 增量合并提交本板块

@@ -89,7 +89,7 @@ def hist_sig(rec):
                       ensure_ascii=False, sort_keys=True)
 
 
-def collect_art(built, scope, start_ts):
+def collect_art(built, scope, start_ts, is_mobile=False):
     """把本轮产物拷到 /tmp（后续 git reset --hard 会清掉工作区产物）。"""
     shutil.rmtree(ART, ignore_errors=True)
     os.makedirs(ART, exist_ok=True)
@@ -129,9 +129,11 @@ def collect_art(built, scope, start_ts):
     # 主站新快照：必须随本板块提交，否则下一轮时间倒退保护会一直保留旧数据
     snap = os.path.join("pipelines", "mobile", "snapshots", scope + ".json")
     sp = os.path.join(ROOT, snap)
-    if os.path.isfile(sp) and os.path.getmtime(sp) + 1 >= start_ts:
+    if is_mobile and os.path.isfile(sp) and os.path.getmtime(sp) + 1 >= start_ts:
         shutil.copyfile(sp, os.path.join(ART, "_snapshot.json"))
         got["snapshot"] = os.path.getsize(sp)
+    elif is_mobile:
+        raise RuntimeError("主站本轮快照未更新，拒绝用旧快照提交：%s" % snap)
     return got
 
 
@@ -337,7 +339,7 @@ def main():
         except Exception:
             start_ts = 0
 
-    got = collect_art(built, args.scope, start_ts)
+    got = collect_art(built, args.scope, start_ts, is_mobile)
     print("[产物] %s/%s %s" % (args.site, args.scope, got))
 
     run(["git", "config", "user.name", "tariff-bot"])

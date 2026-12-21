@@ -57,7 +57,7 @@ jobs:
           TELECOM_SCOPE_WORKERS: "1"
           TELECOM_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u telecom_pipeline.py --prev-dir ../dx/data --out-dir ../dx/data --scopes liaoning 2>&1
       - name: 增量合并提交本板块

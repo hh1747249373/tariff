@@ -107,7 +107,10 @@ jobs:
 '''
 
 SCRAPE = {
-    "mobile": '''      - name: 抓取移动 {cname} 单板块快照
+    "mobile": '''      - run: pip install pycryptodome
+        if: steps.gate.outputs.skip != '1'
+
+      - name: 抓取移动 {cname} 单板块快照
         if: steps.gate.outputs.skip != '1'
         env:
           SCRAPE_SECTIONS: "{scope}"
@@ -118,9 +121,22 @@ SCRAPE = {
           SECTION_INTERVAL: "1.0"
           SELF_NOTIFY: "0"
         run: |
-          set -e
+          set -eo pipefail
           cd pipelines/mobile
           python3 -u main.py --once 2>&1 | tail -200
+
+      - name: 本板块快照新鲜度门禁
+        if: steps.gate.outputs.skip != '1'
+        run: |
+          set -e
+          # 抓取脚本异常（缺依赖 / 源站抽风）不得被管道吞掉后拿旧快照静默提交
+          ST=$(stat -c %Y pipelines/mobile/snapshots/{scope}.json)
+          START=$(cat /tmp/prov_start)
+          if [ "$ST" -lt "$START" ]; then
+            echo "::error::本板块快照本轮未更新（$ST < $START），拒绝用旧快照构建提交"
+            exit 1
+          fi
+          echo "本板块快照已更新（$(date -u -d @$ST +%FT%TZ)）"
 
       - name: 构建本板块产物（沿用 build_site.py）
         if: steps.gate.outputs.skip != '1'
@@ -164,7 +180,7 @@ SCRAPE = {
           UNICOM_SCOPE_WORKERS: "1"
           UNICOM_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u unicom_pipeline.py --prev-dir ../lt/data --out-dir ../lt/data --scopes {scope} 2>&1
 
@@ -192,7 +208,7 @@ SCRAPE = {
           TELECOM_SCOPE_WORKERS: "1"
           TELECOM_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u telecom_pipeline.py --prev-dir ../dx/data --out-dir ../dx/data --scopes {scope} 2>&1
 ''',
@@ -202,7 +218,7 @@ SCRAPE = {
           GB_SCOPE_WORKERS: "1"
           GB_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u gb_pipeline.py --prev-dir ../gd/data --out-dir ../gd/data --scopes {scope} 2>&1
 ''',

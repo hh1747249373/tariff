@@ -74,7 +74,7 @@ jobs:
           UNICOM_SCOPE_WORKERS: "1"
           UNICOM_TOTAL_BUDGET: "1200"
         run: |
-          set -e
+          set -eo pipefail
           cd "$GITHUB_WORKSPACE/pipelines"
           python3 -u unicom_pipeline.py --prev-dir ../lt/data --out-dir ../lt/data --scopes jiangsu 2>&1
 
