@@ -1125,9 +1125,31 @@ def main():
             for it in st[sec][1]:
                 if ((it.get("fields") or {}).get("归属") or "") == "政企资费":
                     gq_extra.append(it)
+        # ── 新上线可达（只补搜索可达性，严格保持用户站优化方案）──
+        # 默认「全国资费」搜索走 qindex.json，原本只收录「全网板块 + 各省政企资费」，
+        # 各省近期上架 / 补录的个人资费业务因此搜不到（对标站覆盖快照口径下这些
+        # 业务表现为大量「已上架」）。这里把 data/new_online.json 台账里的条目并入
+        # 全国索引；台账由 scripts/sync_new_online.py 按 12 回节拍刷新。
+        # 口径完全不变：快照仍是跨轮累积并集 + 下架围栏 + 分类补齐 + 小段并行，
+        # 变化历史 added/removed/modified 与趋势图「今天上架」一律不动，补录业务
+        # 不冒充今日上架；对标站参考线路不接管数据请求，已到期的下线业务不纳入。
+        no_path = os.path.join(PREV, "new_online.json")
+        if not os.path.exists(no_path):
+            no_path = os.path.join(ROOT, "data", "new_online.json")
+        no_cnt = 0
+        if os.path.exists(no_path):
+            try:
+                no_j = load(no_path) or {}
+                no_items = [{"name": x.get("name"), "fields": x.get("fields") or {}}
+                            for x in (no_j.get("items") or []) if x.get("name")]
+                gq_extra.extend(no_items)
+                no_cnt = len(no_items)
+                print("  全国索引已并入近期上架 / 补录 %d 条（只补可搜性，口径不变）" % no_cnt)
+            except Exception as _e:
+                print("  [warn] new_online 台账读取失败，沿用原有索引口径：%s" % _e)
         _write_quanguo_index(DATA, st["quanguo"][0], st["quanguo"][1], gq_extra)
         if gq_extra:
-            print("  全国索引已并入各省政企 %d 条" % len(gq_extra))
+            print("  全国索引已并入各省政企 %d 条" % (len(gq_extra) - no_cnt))
 
     # 3) 变化历史：逐板块对比上次快照副本（_prev/），rec 含全部板块变更 + 字段级修改明细
     history = load(os.path.join(PREV, "history.json")) or []
