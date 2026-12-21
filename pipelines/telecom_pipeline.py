@@ -302,9 +302,24 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--rebuild", action="store_true",
                     help="重建基线模式：仅抓取并覆盖渲染数据/latest，跳过对比与历史记录")
+    ap.add_argument("--scopes", default="",
+                    help="逗号分隔，默认全部 32 板块；分省分散抓取只传一个板块")
     args = ap.parse_args()
     prev_dir, out_dir = args.prev_dir, args.out_dir
-    scopes = list(SCOPES.keys())
+    # 分省分散抓取（prov-*.yml）：与联通/广电同一范式，支持只抓指定板块。
+    # 无效板块忽略、全无效则退回全量，避免拼错时静默空转。
+    if args.scopes:
+        wanted = [s.strip() for s in args.scopes.split(",") if s.strip()]
+        bad = [s for s in wanted if s not in SCOPES]
+        if bad:
+            print("忽略未知板块:", bad)
+        scopes = [s for s in wanted if s in SCOPES]
+        if not scopes:
+            print("!! 指定板块全部无效，退回全量")
+            scopes = list(SCOPES.keys())
+    else:
+        scopes = list(SCOPES.keys())
+    scopes = list(dict.fromkeys(scopes))
     # 与联通站同一套「小段并行」：上轮未完成板块本轮优先，quanguo 恒首位。
     _last = load_parallel_state(prev_dir)
     if _last:

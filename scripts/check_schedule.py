@@ -15,12 +15,18 @@
 """
 import argparse
 import os
+import re
 import sys
 
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WF_DIR = os.path.join(ROOT, ".github", "workflows")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from gen_prov_workflows import expected as prov_expected  # noqa: E402
+
+# 分省分散抓取：四运营商 × 32 板块（全网+31省）+ 广电深圳 = 129 个独立定时任务
+PROV_FILES = sorted(prov_expected())
 
 # 四站抓取主链路：必须严格 12 回
 FETCH_WORKFLOWS = ("mobile-build.yml", "unicom-build.yml",
@@ -29,8 +35,10 @@ EXPECTED_CRON = "0 */2 * * *"
 
 # 归类：类别 → (说明, 文件名列表/匹配)
 CATEGORIES = [
-    ("A 四站抓取节拍", "每日 12 回，北京 0/2/4/.../22 整点；四站并行启动",
+    ("A 四站整站兜底节拍", "每日 12 回，北京 0/2/4/.../22 整点；分散链路停摆时才全量抓取",
      list(FETCH_WORKFLOWS)),
+    ("A2 分省分散抓取", "129 个独立定时任务，0~32 分钟错峰；单板块增量合并提交",
+     PROV_FILES),
     ("B 自续心跳与兜底", "无独立 cron；只在节拍窗口内补触发，不产生额外抓取轮次",
      ["mobile-heartbeat.yml", "ops-heartbeat.yml", "build-watchdog.yml"]),
     ("C 派生同步", "跟随抓取产物 / 事件触发，不决定抓取开始时间",
@@ -120,6 +128,26 @@ def main():
                             "2 小时新鲜度阈值" if f != "mobile-build.yml" else "节拍闸门")):
             if token not in src:
                 errors.append("%s 缺 %s（%s）" % (f, token, why))
+
+    # 分省分散抓取：129 个任务齐全、cron 错峰、节拍窗口与合并提交脚本齐备
+    prov_minutes = []
+    for f in PROV_FILES:
+        p = os.path.join(WF_DIR, f)
+        if not os.path.exists(p):
+            errors.append("缺分省抓取工作流 %s" % f)
+            continue
+        cs = crons(p)
+        if len(cs) != 1 or not re.match(r"^(\d|[12]\d|3[0-2]) \*/2 \* \* \*$", cs[0]):
+            errors.append("%s cron 应为「<0~32> */2 * * *」，实为 %s" % (f, cs))
+            continue
+        prov_minutes.append(int(cs[0].split()[0]))
+        src = open(p, encoding="utf-8").read()
+        for token, why in (("7200", "2 小时槽边界"), ("5400", "90 分钟节拍窗口"),
+                           ("merge_prov_commit.py", "增量合并提交")):
+            if token not in src:
+                errors.append("%s 缺 %s（%s）" % (f, token, why))
+    if prov_minutes and set(prov_minutes) != set(range(0, 33)):
+        errors.append("分省 cron 错峰分钟应覆盖 0~32，实为 %s" % sorted(set(prov_minutes)))
 
     if args.markdown:
         print("| 工作流 | 类别 | cron(UTC) | 其它触发 |")

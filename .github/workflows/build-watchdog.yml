@@ -49,6 +49,18 @@ jobs:
               echo "[$wf] active"
             fi
           done
+          # 分省分散抓取的 129 个定时任务：GitHub 会停用长期无活动的工作流，
+          # 这里按 name 前缀批量恢复（一次列表 API，不逐个查询）。
+          for page in 1 2; do
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows?per_page=100&page=$page" 2>/dev/null \
+              | jq -r '.workflows[]? | select(.name | startswith("分省抓取")) | select(.state != "active") | .id' \
+              | while read -r WID; do
+                  [ -n "$WID" ] || continue
+                  echo "[分省工作流 $WID] 非 active，自动启用"
+                  gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${WID}/enable" \
+                    >/dev/null 2>&1 || echo "::warning::[分省工作流 $WID] 自动启用失败"
+                done
+          done
 
       - name: 取消卡死的构建运行
         env:
@@ -75,6 +87,21 @@ jobs:
                   gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/cancel" || true
                 done
           done
+          # 分省任务单板块 35 分钟硬超时；超过 45 分钟仍在跑即为僵尸，
+          # 用一次运行列表 API 批量筛选并取消，避免占住并发名额。
+          CUT45=$(date -u -d '45 minutes ago' +%s)
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" 2>/dev/null \
+            | jq -r --argjson cutoff "$CUT45" \
+              '.workflow_runs[]
+               | select(.name | startswith("分省抓取"))
+               | select(.status == "in_progress" or .status == "queued" or .status == "waiting")
+               | select((.created_at | sub("\\.\\d+Z$"; "Z") | fromdateiso8601) < $cutoff)
+               | .id' \
+            | while read -r RUN_ID; do
+                [ -n "$RUN_ID" ] || continue
+                echo "取消卡死的分省运行: $RUN_ID"
+                gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/cancel" || true
+              done
           echo "检查完成"
 
       - name: 数据过期时自动补触发抓取

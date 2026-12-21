@@ -1,0 +1,111 @@
+name: 分省抓取 · 移动 全网（quanguo）
+# 分散抓取：本板块一个独立定时任务，沿用现有 移动 抓取管线，只抓 quanguo，
+# 产物由 scripts/merge_prov_commit.py 增量合并提交（不与其它省份互相覆盖）。
+# 十二回节拍：UTC 每 2 小时第 0 分钟 = 北京 0/2/.../22 整点后 0 分钟，
+# 落在 90 分钟节拍窗口内；129 个任务错峰启动，单板块抓取互不等待。
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "忽略十二回节拍窗口，强制立即抓取本板块"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prov-mobile-quanguo
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 十二回节拍闸门
+        id: gate
+        run: |
+          SINCE=$(( $(date -u +%s) % 7200 ))
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "force=true：忽略节拍窗口，强制执行本板块抓取"
+            exit 0
+          fi
+          if [ "$SINCE" -gt 5400 ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "非十二回节拍窗口（距整点 $((SINCE/60)) 分钟），本轮跳过"
+          else
+            echo "节拍校验通过：距最近北京 0/2/4/6/8/10/12/14/16/18/20/22 整点 $((SINCE/60)) 分钟"
+          fi
+
+      - name: 记录抓取开始时间
+        if: steps.gate.outputs.skip != '1'
+        run: date -u +%s > /tmp/prov_start
+      - name: 抓取移动 全网 单板块快照
+        if: steps.gate.outputs.skip != '1'
+        env:
+          SCRAPE_SECTIONS: "quanguo"
+          FETCH_WORKERS: "5"
+          PROVINCE_WORKERS: "1"
+          FETCH_DEADLINE_SECONDS: "1200"
+          FETCH_HTTP_TIMEOUT: "30"
+          SECTION_INTERVAL: "1.0"
+          SELF_NOTIFY: "0"
+        run: |
+          set -e
+          cd pipelines/mobile
+          python3 -u main.py --once 2>&1 | tail -200
+
+      - name: 构建本板块产物（沿用 build_site.py）
+        if: steps.gate.outputs.skip != '1'
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          rm -rf snapshots _prev _site
+          mkdir -p snapshots _prev
+          cp -f data/*.json _prev/ 2>/dev/null || true
+          cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
+          # 全网快照作为 QW 并入基线（北京视图 = 全网适用北京 + 北京专属），
+          # 时间倒退保护会保留线上全网数据，不产生全网板块的伪变化。
+          if [ -f pipelines/mobile/snapshots/quanguo.json ]; then
+            cp -f pipelines/mobile/snapshots/quanguo.json snapshots/quanguo.json
+          fi
+          python3 scripts/build_site.py 2>&1 | tail -40
+      - name: 增量合并提交本板块
+        if: success() && steps.gate.outputs.skip != '1'
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/merge_prov_commit.py --site mobile --scope quanguo \
+            --built _site/data --start-file /tmp/prov_start
+
+      - name: 派生省份包同步（有变更才派发）
+        if: success() && steps.gate.outputs.skip != '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 129 个任务不能各派一次：已有运行/排队时直接跳过，由定时兜底覆盖。
+          PENDING=$(curl -fsSL --max-time 20 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ GITHUB_REPOSITORY }}/actions/workflows/prov-pack-sync.yml/runs?per_page=5" \
+            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting")] | length' 2>/dev/null || echo 1)
+          if [ "${PENDING:-1}" = "0" ]; then
+            curl -fsS --max-time 20 -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d '{"ref":"main"}' \
+              "https://api.github.com/repos/${{ GITHUB_REPOSITORY }}/actions/workflows/prov-pack-sync.yml/dispatches" >/dev/null \
+              && echo "已触发 Province Pack Sync" || echo "派生同步派发失败，由定时兜底"
+          else
+            echo "省份包同步已有 ${PENDING} 个运行，跳过本次派发"
+          fi
