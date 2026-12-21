@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "4fe5b621",
-  "size": 542291,
+  "hash": "b704ccd9",
+  "size": 542489,
   "files": 50,
-  "generated_at": "2026-12-21 10:43:09",
+  "generated_at": "2026-12-21 10:51:51",
   "sites": {
     "mobile": {
       "updated": "2026-12-21 10:18:32",
@@ -42300,8 +42300,8 @@
     },
     {
       "path": "ppack-client.js",
-      "size": 13395,
-      "hash": "8a7c71ef"
+      "size": 13897,
+      "hash": "422269f1"
     },
     {
       "path": "prefetch.js",
