@@ -1873,6 +1873,14 @@ function __ensureQuan(force){
   if(force && window.PP){ PP.bootP = null; }
   __qP = (window.PP && PP.apply ? PP.apply(PP.prov, force) : Promise.reject(new Error("no ppack")))
     .catch(function(){
+      /* 省份包已入站任何数据时绝不回退到稀疏索引（不隐藏、不不载入）：
+         保留已入站数据，清空 __qP 与 bootP，下次导航继续补齐失败省包。 */
+      if(window.PP && D.qitems && D.qitems.length){
+        __qP = null; window.PP.bootP = null;
+        D._qReady = true; state.q.__sig = null;
+        try{ renderList("q"); }catch(e){}
+        return D.qitems;
+      }
       return __loadQIndex(force).then(function(qi){
         D.qitems = __normItems(qi || []); __tag(D.qitems); D._qReady = true;
         if(!D.stats.quanguo_total && D.qitems){ D.stats.quanguo_total = D.qitems.length; }
