@@ -1,12 +1,12 @@
 {
-  "latest": "9c6c9c97",
+  "latest": "380824b9",
   "day": "20261222",
-  "updated": "2026-12-22 00:27:30",
+  "updated": "2026-12-22 00:35:35",
   "days": [
     {
       "day": "20261222",
-      "hash": "9c6c9c97",
-      "ver": "20261221T162730",
+      "hash": "380824b9",
+      "ver": "20261221T163535",
       "packs": {
         "unicom": {
           "file": "lt/data/hpacks/day-20261222.json.gz",
