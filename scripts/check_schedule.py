@@ -36,7 +36,7 @@ CATEGORIES = [
     ("C 派生同步", "跟随抓取产物 / 事件触发，不决定抓取开始时间",
      ["fetch-status.yml", "history-pack-sync.yml", "bundle-sync.yml",
       "zip-sync.yml", "announce-sync.yml", "dingtalk-summary.yml",
-      "line-sync.yml", "new-online-sync.yml"]),
+      "line-sync.yml", "new-online-sync.yml", "prov-pack-sync.yml"]),
     ("D 监控报告与手动工具", "一次性/手动，不属于抓取节拍",
      ["log-report.yml", "deploy-lines.yml", "backfill-removed-details.yml",
       "backfill_removed.yml", "verify-backfill.yml"]),

@@ -7,7 +7,7 @@
    - 缓存键忽略查询串；条目长期保留，仅在同前缀大版本升级时清理旧版本缓存。
    子站 Service Worker 与主站共用同一份缓存（tariff-site-v11）；
    变化历史小包由四站客户端流式落盘到这份缓存，跨站补齐互不重复。 */
-var VERSION = 'v21';
+var VERSION = 'v22';
 var PREFIX = 'tariff-site-';
 var CACHE = PREFIX + VERSION;
 var OLD_PREFIXES = ['tariff-cache-', 'tariff-lt-cache-', 'tariff-dx-cache-', 'tariff-gd-cache-'];
@@ -336,6 +336,12 @@ self.addEventListener('fetch', function (event) {
     event.respondWith(networkFirst(request, url));
     return;
   }
+  /* 全国资费省份包：清单与版本化 gzip 包走网络优先（manifest 变化即感知新版），
+     成功入库供离线兜底；解压后的数据由 ppack-client 长效存 IndexedDB。 */
+  if (/\/data\/ppacks\/(manifest\.json|[^/]+\.json\.gz)$/.test(url.pathname)) {
+    event.respondWith(networkFirst(request, url));
+    return;
+  }
   /* 压缩更新包本体（站点更新包 / 历史小包）：
      本地已有则直接取缓存、绝不回源；确实缺包才网络流式下载一次，
      且不把 8~10MB 的包本体写进缓存（解压落盘后的数据文件才是本地真值），
@@ -366,7 +372,7 @@ self.addEventListener('fetch', function (event) {
   }
 
   /* 预取脚本本身走网络优先，保证策略修复能立即生效，不被旧缓存挡住 */
-  if (/\/(prefetch|update-client|history-pack-client|framework-guard|partial-stream)\.js$/.test(url.pathname)) {
+  if (/\/(prefetch|update-client|history-pack-client|framework-guard|partial-stream|ppack-client)\.js$/.test(url.pathname)) {
     event.respondWith(networkFirst(request, url));
     return;
   }

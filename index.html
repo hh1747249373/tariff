@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-fw-hash="cc9588ef" data-theme="light" data-op="mobile">
+<html lang="zh-CN" data-fw-hash="b8581503" data-theme="light" data-op="mobile">
 <head>
 <script>
 /* 多线路跳线守卫：当前只启用 GitHub Pages 直连，其余线路为预留接口（enabled:false）。
@@ -317,7 +317,7 @@ body{
 .bo{font-size:10.5px;padding:3px 8px;border-radius:7px;background:var(--glass2);border:1px solid var(--bd);color:var(--tx3);flex:none}
 [data-theme="light"] .b1t,[data-theme="light"] .b2t,[data-theme="light"] .b3t{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1);color:var(--tx2)}
 
-.pagerwrap{display:flex;align-items:center;gap:6px;margin:18px 0;max-width:100%}
+.pagerwrap{display:flex;align-items:center;gap:6px;margin:18px 0;max-width:100%;flex-wrap:wrap}
 .pagerwrap>.pg.nav{flex:0 0 auto}
 .pager{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;padding:4px 2px;flex:1 1 auto;min-width:0;
   overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
@@ -325,6 +325,11 @@ body{
   justify-content:flex-start}
 .pager::-webkit-scrollbar{display:none;height:0}
 .pager>*{flex:0 0 auto}
+.pgjump{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;color:var(--tx3);font-size:12px;white-space:nowrap}
+.pgjump-i{width:60px;height:32px;border-radius:9px;border:1px solid var(--bd);background:var(--glass);color:var(--tx);text-align:center;font-size:13px;font-weight:600;padding:0 6px}
+.pgjump-b{height:32px;padding:0 11px;border-radius:9px;border:1px solid var(--bd);background:var(--glass);color:var(--tx2);font-size:12px;font-weight:700;cursor:pointer}
+.pgjump-b:hover{border-color:var(--ac);color:var(--tx)}
+.pgjump-t{color:var(--tx3);font-size:11.5px}
 .pg.nav{min-width:38px;font-size:15px;font-weight:800}
 .pg{flex:0 0 auto}
 .pg.dots{cursor:default;min-width:20px;padding:0 3px;background:none;border-color:transparent;color:var(--tx3);letter-spacing:1px}
@@ -1422,6 +1427,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 
     <section class="view" id="v-quanguo">
       <div class="tool glass" data-scope="q">
+        <button class="pick" id="qProv" data-pick="qprov"><span class="pk-t">全部省份</span><i class="pk-a">▾</i></button>
         <div class="search"><span class="si">⌕</span><input type="search" data-f="search" placeholder="搜索名称 / 方案编号…"></div>
         <button class="pick" data-pick="own" data-scope="q"><span class="pk-t">全部归属</span><i class="pk-a">▾</i></button>
         <button class="pick" data-pick="type" data-scope="q"><span class="pk-t">全部类型</span><i class="pk-a">▾</i></button>
@@ -1434,7 +1440,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
         <span class="hint" id="qHint"></span>
       </div>
       <div class="list" id="qList" data-scope="q"></div>
-      <div class="pagerwrap"><button class="pg nav" data-pg="first" aria-label="首页">«</button><button class="pg nav" data-pg="prev" aria-label="上一页">‹</button><div class="pager" id="qPager"></div><button class="pg nav" data-pg="next" aria-label="下一页">›</button><button class="pg nav" data-pg="last" aria-label="末页">»</button></div>
+      <div class="pagerwrap"><button class="pg nav" data-pg="first" aria-label="首页">«</button><button class="pg nav" data-pg="prev" aria-label="上一页">‹</button><div class="pager" id="qPager"></div><button class="pg nav" data-pg="next" aria-label="下一页">›</button><button class="pg nav" data-pg="last" aria-label="末页">»</button><div class="pgjump" data-scope="q"><span>跳至</span><input class="pgjump-i" type="number" min="1" step="1" inputmode="numeric" aria-label="跳转页码" placeholder="页"><button class="pgjump-b" data-pg="go" type="button">前往</button><span class="pgjump-t" id="qPageTotal"></span></div></div>
     </section>
 
     <section class="view" id="v-prov">
@@ -1452,7 +1458,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
         <span class="hint" id="pHint"></span>
       </div>
       <div class="list" id="pList" data-scope="p"></div>
-      <div class="pagerwrap"><button class="pg nav" data-pg="first" aria-label="首页">«</button><button class="pg nav" data-pg="prev" aria-label="上一页">‹</button><div class="pager" id="pPager"></div><button class="pg nav" data-pg="next" aria-label="下一页">›</button><button class="pg nav" data-pg="last" aria-label="末页">»</button></div>
+      <div class="pagerwrap"><button class="pg nav" data-pg="first" aria-label="首页">«</button><button class="pg nav" data-pg="prev" aria-label="上一页">‹</button><div class="pager" id="pPager"></div><button class="pg nav" data-pg="next" aria-label="下一页">›</button><button class="pg nav" data-pg="last" aria-label="末页">»</button><div class="pgjump" data-scope="p"><span>跳至</span><input class="pgjump-i" type="number" min="1" step="1" inputmode="numeric" aria-label="跳转页码" placeholder="页"><button class="pgjump-b" data-pg="go" type="button">前往</button><span class="pgjump-t" id="pPageTotal"></span></div></div>
     </section>
 
     <section class="view" id="v-history">
@@ -1511,7 +1517,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
             <li><b>更新方式：</b>自动定时抓取比对，有变化即刷新本页</li>
             <li><b>数据口径：</b>以官网「适用地区」「适用范围」字段为准</li>
             <li><b>免责声明：</b>办理业务请以营业厅 / 官方客服信息为准</li>
-            <li><b>版本号：</b><span id="fwHash">cc9588ef</span></li>
+            <li><b>版本号：</b><span id="fwHash">b8581503</span></li>
           </ul>
         </div>
       </div>
@@ -1725,6 +1731,7 @@ button:focus:not(:focus-visible),a:focus:not(:focus-visible){outline:none}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="ppack-client.js"></script>
 <script>
 "use strict";
 var D = { updated:"", stats:{}, sections:[], prov_stats:{}, hunan_dist:{}, quanguo_dist:{},
@@ -1861,15 +1868,22 @@ function __ensureProv(sec, force){
 }
 function __ensureQuan(force){
   if(__qP){ return __qP; }
-  __qP = __loadQIndex(force).then(function(qi){
-    D.qitems = __normItems(qi || []); __tag(D.qitems); D._qReady = true;
-    if(!D.stats.quanguo_total && D.qitems){ D.stats.quanguo_total = D.qitems.length; }
-    var e2 = true;
-    for(var k2 in D.quanguo_dist){ if(D.quanguo_dist.hasOwnProperty(k2)){ e2 = false; break; } }
-    if(e2 && D.qitems){ D.quanguo_dist = __distOf(D.qitems); }
-    try{ renderList("q"); }catch(e){}
-    return D.qitems;
-  }).catch(function(){ D._qReady = true; D.qitems = null; __qP = null; return []; });
+  /* v13：全国资费改走「一省一包」流式解压；不支持流式解压 / 省份包整体不可用时
+     回退到完整全国索引，保证全国资费永远不空白、不缺数据。 */
+  if(force && window.PP){ PP.bootP = null; }
+  __qP = (window.PP && PP.apply ? PP.apply(PP.prov, force) : Promise.reject(new Error("no ppack")))
+    .catch(function(){
+      return __loadQIndex(force).then(function(qi){
+        D.qitems = __normItems(qi || []); __tag(D.qitems); D._qReady = true;
+        if(!D.stats.quanguo_total && D.qitems){ D.stats.quanguo_total = D.qitems.length; }
+        var e2 = true;
+        for(var k2 in D.quanguo_dist){ if(D.quanguo_dist.hasOwnProperty(k2)){ e2 = false; break; } }
+        if(e2 && D.qitems){ D.quanguo_dist = __distOf(D.qitems); }
+        state.q.__sig = null;
+        try{ renderList("q"); }catch(e){}
+        return D.qitems;
+      }).catch(function(){ D._qReady = true; D.qitems = null; __qP = null; return []; });
+    });
   return __qP;
 }
 function __tag(arr){
@@ -2222,7 +2236,7 @@ function savePrefs(){
   try{
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       prov: state.prov, op: state.op, h: state.h, anProv: state.anProv,
-      q: { own: state.q.own, type: state.q.type, sort: state.q.sort, dir: state.q.dir },
+      q: { own: state.q.own, type: state.q.type, sort: state.q.sort, dir: state.q.dir, qprov: (window.PP ? PP.prov : "") },
       p: { own: state.p.own, type: state.p.type, sort: state.p.sort, dir: state.p.dir }
     }));
   }catch(e){}
@@ -2241,6 +2255,15 @@ window.__tariffPrefs = { save: savePrefs, key: PREFS_KEY };
       if(typeof raw[sc][k] === "string"){ state[sc][k] = raw[sc][k]; }
     });
   });
+  if(raw.q && typeof raw.q.qprov === "string" && window.PP){
+    PP.prov = raw.q.qprov;
+    try{
+      var qp0 = document.getElementById("qProv");
+      if(qp0 && typeof setPickText === "function"){
+        setPickText(qp0, PP.prov ? ((window.NAME_MAP && NAME_MAP[PP.prov]) || PP.prov) : "全部省份", "");
+      }
+    }catch(e){}
+  }
   try{
     var hp = document.getElementById("hProv");
     if(hp && typeof setPickText === "function"){
@@ -2572,6 +2595,13 @@ function renderList(scope){
     pager.innerHTML = ""; hint.textContent = "";
     return;
   }
+    if(scope === "q" && window.PP && PP.loading && !arr0().length){
+    var _stq = PP.status ? PP.status() : {done:0,total:0,count:0};
+    box.innerHTML = '<div class="empty">正在流式解压入站全国资费…（省包 ' + _stq.done + '/' + _stq.total + ' · 已入站 ' + fmt(_stq.count) + ' 条）</div>';
+    pager.innerHTML = ""; hint.textContent = "";
+    return;
+  }
+  function arr0(){ return (scope === "q") ? (D.qitems || []) : (D.items || []); }
   var arr = filtered(scope), per = (scope === "q") ? 30 : 12;
   var pages = Math.max(1, Math.ceil(arr.length / per));
   if(s.page > pages){ s.page = pages; }
@@ -2586,6 +2616,13 @@ function renderList(scope){
     }
     hint.textContent = "共 " + fmt(arr.length) + " 条 · 第 " + s.page + "/" + pages + " 页" +
       (scope === "q" ? " · 点开某条查看详情" : "") + " · 左右滑动翻页";
+    if(window.PP && PP.loading){
+      var _ps = PP.status ? PP.status() : {done:0,total:0};
+      hint.textContent += " · 解压入站 " + _ps.done + "/" + _ps.total + " 省包";
+    }
+    var _pt = document.getElementById(scope === "q" ? "qPageTotal" : "pPageTotal");
+    if(_pt){ _pt.textContent = "/ " + pages + " 页"; }
+
     /* 页码只渲染当前窗（240 页时逐个建按钮会把工具栏卡死） */
     var psig = pages + "|" + s.page;
     if(pager.__sig !== psig){
@@ -2629,7 +2666,7 @@ function renderList(scope){
     if(Date.now() - st > 900){ return; }
     if(Math.abs(dx) < 55 || Math.abs(dy) >= Math.abs(dx)){ return; }
     var ps = l.id === "qList" ? "q" : "p";
-    var arr = filtered(ps), per = 12;
+    var arr = filtered(ps), per = (ps === "q") ? 30 : 12;
     var pages = Math.max(1, Math.ceil(arr.length / per));
     var np = dx < 0 ? state[ps].page + 1 : state[ps].page - 1;
     if(np < 1 || np > pages){ return; }
@@ -6375,6 +6412,19 @@ document.addEventListener("click", function(e){
         }});
       return;
     }
+    if(kind === "qprov"){
+      openPicker({ title:"选择省份 · 全国资费", value:(window.PP ? PP.prov : ""),
+        options:[{value:"",label:"全部省份",icon:"🌐",sub:"全部",region:"其他"}].concat(provOptions()),
+        groupBy:true, onPick:function(v){
+          var qp = document.getElementById("qProv");
+          setPickText(qp, v ? ((window.NAME_MAP && NAME_MAP[v]) || v) : "全部省份", "");
+          if(window.PP && PP.setProv){
+            PP.setProv(v);
+            if(window.toast){ toast(v ? "只解压 " + ((window.NAME_MAP && NAME_MAP[v]) || v) + " 的资费包" : "同时解压全部省份资费包"); }
+          }
+        }});
+      return;
+    }
     if(kind === "hprov"){
       openPicker({ title:"筛选省份", value:state.h, options:[{value:"",label:"全部省份",icon:"🌐"}].concat(provOptions()), groupBy:true, onPick:function(v){
         state.h = v;
@@ -6473,6 +6523,19 @@ document.addEventListener("click", function(e){
     var _inner = pbox && pbox.querySelector ? pbox.querySelector(".pager") : null;
     var _pid = (_inner && _inner.id) || (pbox && pbox.id) || "";
     var ps = _pid === "qPager" ? "q" : "p";
+    if(pg === "go"){
+      var ji = pbox && pbox.querySelector ? pbox.querySelector(".pgjump-i") : null;
+      var jv = ji ? parseInt(ji.value, 10) : 0;
+      var ja = filtered(ps), jper = (ps === "q") ? 30 : 12;
+      var jpages = Math.max(1, Math.ceil(ja.length / jper));
+      if(!(jv > 0)){ if(window.toast){ toast("请输入要跳转的页码"); } return; }
+      state[ps].page = Math.min(Math.max(1, jv), jpages);
+      if(ji){ ji.value = state[ps].page; }
+      renderList(ps);
+      var jt = pbox.getBoundingClientRect().top + window.scrollY - 140;
+      window.scrollTo({ top:jt, behavior:"smooth" });
+      return;
+    }
     if(pg === "prev"){ state[ps].page = Math.max(1, state[ps].page - 1); }
     else if(pg === "next"){ state[ps].page = state[ps].page + 1; }
     else if(pg === "first"){ state[ps].page = 1; }

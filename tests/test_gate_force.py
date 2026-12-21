@@ -3,7 +3,7 @@
 """离线模拟三站「新鲜度闸门」在 force / 节拍窗口 / 数据年龄组合下的真实行为。
 
 回归背景（2026-12-20 四站全量拉取实测）：
-  force=true 派发广电后，gate 打印「数据仍新鲜（<3 小时），本轮跳过」并输出
+  force=true 派发广电后，gate 打印「数据仍新鲜（<2 小时），本轮跳过」并输出
   skip=1，但各步骤靠分散的 `|| github.event.inputs.force == 'true'` 兜底照常
   抓取提交 —— 日志与实际行为相反；一旦某个步骤漏写兜底，force 轮次就会
   「半跑」（抓取执行但提交/缓存步骤被跳过），产生残缺轮次。
@@ -75,7 +75,7 @@ def main():
               'inputs.force }}" = "true"' in run and "exit 0" in run)
         check(fn + " 首个窗口判定不再内联 force",
               'if [ "$SINCE" -gt 5400 ]; then' in run)
-        check(fn + " 新鲜度阈值 3 小时", "[ \"$AGE\" -lt 10800 ]" in run)
+        check(fn + " 新鲜度阈值 2 小时", "[ \"$AGE\" -lt 7200 ]" in run)
         # 所有依赖 gate 的步骤都必须以 skip != '1' 为条件
         conds = re.findall(r"^\s*if: (.*steps\.gate\.outputs\.skip.*)$", txt, flags=re.M)
         check(fn + " 全部步骤统一依赖 gate 输出",

@@ -387,6 +387,9 @@ jobs:
           }
           dispatch fetch-status.yml
           echo "已触发 Fetch Status"
+          # 变化历史更新之后立即重压对应省份的全国资费包（一省一包 + 共享字典）
+          dispatch prov-pack-sync.yml
+          echo "已触发 Province Pack Sync"
           # 已有运行/排队则跳过，避免 framework-bundle 并发组堆积（定时任务兜底）
           pending=$(curl -fsSL --max-time 30 \
             -H "Authorization: Bearer $GH_TOKEN" \

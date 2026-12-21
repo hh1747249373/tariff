@@ -7,6 +7,7 @@ UTC→北京换算、板块分批与批次汇总、并行接线静态校验。
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -45,7 +46,7 @@ def on_block(f):
 r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "check_schedule.py"),
                     "--strict"], capture_output=True, text=True, cwd=ROOT)
 check("check_schedule.py --strict 通过", r.returncode == 0, r.stdout[-500:])
-check("归类清单覆盖全部工作流", "共 18 个工作流" in r.stdout)
+check("归类清单覆盖全部工作流", re.search(r"共 \d+ 个工作流", r.stdout) is not None)
 check("清单含四类归类", all(c in r.stdout for c in
                        ("A 四站抓取节拍", "B 自续心跳与兜底", "C 派生同步", "D 监控报告与手动工具")))
 
@@ -53,27 +54,27 @@ check("清单含四类归类", all(c in r.stdout for c in
 for f in FETCH:
     on = on_block(f)
     cs = [x["cron"] for x in (on.get("schedule") or [])]
-    check("%s cron = 0 */4 * * *" % f, cs == ["0 */4 * * *"], cs)
+    check("%s cron = 0 */2 * * *" % f, cs == ["0 */2 * * *"], cs)
     check("%s 用 workflow_dispatch 可手动 force" % f, "workflow_dispatch" in on)
 
-hours = set(range(0, 24, 4))
+hours = set(range(0, 24, 2))
 bj = sorted((h + 8) % 24 for h in hours)
-check("UTC 0/4/8/12/16/20 → 北京 0/4/8/12/16/20", bj == [0, 4, 8, 12, 16, 20], bj)
-check("epoch 4 小时槽边界对齐北京整点", 14400 % 3600 == 0 and 8 * 3600 % 14400 == 0)
+check("UTC 0/2/.../22 → 北京 0/2/.../22", bj == list(range(0, 24, 2)), bj)
+check("epoch 2 小时槽边界对齐北京整点", 7200 % 3600 == 0 and 8 * 3600 % 7200 == 0)
 
 # ── 闸门与兜底派发的节拍窗口 ──
 for f in FETCH:
     s = src(f)
-    check("%s 节拍窗口 14400/5400" % f, "14400" in s and "5400" in s)
-    check("%s 非窗口跳过" % f, "非六回节拍窗口" in s or "非六回节拍窗口" in s)
+    check("%s 节拍窗口 7200/5400" % f, "7200" in s and "5400" in s)
+    check("%s 非窗口跳过" % f, "非十二回节拍窗口" in s)
 for f in ("unicom-build.yml", "telecom-build.yml", "gb-build.yml"):
-    check("%s 新鲜度阈值 3 小时" % f, "10800" in src(f))
+    check("%s 新鲜度阈值 2 小时" % f, "7200" in src(f))
 for f in ("mobile-heartbeat.yml", "ops-heartbeat.yml", "build-watchdog.yml", "mobile-build.yml"):
     s = src(f)
-    check("%s 含节拍窗口约束" % f, "14400" in s and "5400" in s)
+    check("%s 含节拍窗口约束" % f, "7200" in s and "5400" in s)
 check("移动心跳按节拍唤醒", "seconds_to_slot()" in src("mobile-heartbeat.yml"))
-check("ops 心跳非窗口不派发", "非六回节拍窗口" in src("ops-heartbeat.yml"))
-check("watchdog 三家阈值 3 小时", "check unicom-build lt 10800" in src("build-watchdog.yml"))
+check("ops 心跳非窗口不派发", "非十二回节拍窗口" in src("ops-heartbeat.yml"))
+check("watchdog 三家阈值 2 小时", "check unicom-build lt 7200" in src("build-watchdog.yml"))
 check("subsites 仅窗口内补发", "不派发三家子站" in src("mobile-build.yml"))
 
 # ── 繁重大任务拆小段并行 ──

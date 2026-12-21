@@ -25,6 +25,7 @@ on:
       - 'gd/sw.js'
       - 'line-router.js'
       - 'update-client.js'
+      - 'ppack-client.js'
       - 'prefetch.js'
       - 'framework-guard.js'
       - 'history-pack-client.js'
