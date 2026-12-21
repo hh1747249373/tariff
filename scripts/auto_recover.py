@@ -21,6 +21,7 @@
   python3 scripts/auto_recover.py --dry-run          # 只探测并打印计划，不写任何东西
   python3 scripts/auto_recover.py --deep             # 强制全量读取大文件做深度校验
   python3 scripts/auto_recover.py --self-test        # 离线演练：注入各类故障推演决策
+  python3 scripts/auto_recover.py --drill <path>     # 只读演练：模拟该文件不可挽回损坏，打印恢复计划
   python3 scripts/auto_recover.py --json             # 以 JSON 输出本轮报告
 """
 import argparse
@@ -1042,6 +1043,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--deep", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--drill", default="", help="只读演练：模拟该文件损坏/丢失")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -1052,6 +1054,31 @@ def main():
     ledger, ledger_src = load_ledger(api)
     status = load_status(api)
     obs = observe(api, ledger, status, now, deep=args.deep)
+
+    if args.drill:
+        # 只读演练：在内存里把目标文件标记为不可挽回损坏，推演恢复计划。
+        # 绝不写仓库、不改冷却、不派发任何工作流。
+        p = args.drill
+        if p not in CRITICAL:
+            print("[drill] %s 不在关键文件清单内，清单共 %d 项" % (p, len(CRITICAL)))
+            return 1
+        obs["files"][p] = {"ok": False, "reason": "DRILL 模拟文件被写坏/丢失",
+                           "sha": "DRILL-BROKEN", "size": 0, "metrics": {}}
+        actions, unresolved, _ = decide(obs, ledger, {"cooldowns": {}}, now)
+        good = (ledger.get("files") or {}).get(p) or {}
+        print("=== 故障演练（只读，未做任何改动）%s ===" % iso(now))
+        print("目标: %s" % p)
+        print("已知良好基线 blob: %s (commit %s, 记录于 %s)" %
+              (good.get("sha", "<无>"), str(good.get("commit"))[:10], good.get("at")))
+        for a in actions:
+            print("  [恢复计划] %-12s %-40s %s" %
+                  (a["kind"], a["target"], a.get("why") or a.get("reason") or ""))
+        print("未解决项: %s" % (unresolved or "无"))
+        ok = any(a["kind"] == "repair" and a["target"] == p and
+                 a.get("sha") == good.get("sha") for a in actions) and not unresolved
+        print("演练结论: %s" % ("可自行恢复" if ok else "无法自行恢复，需人工介入"))
+        return 0 if ok else 1
+
     actions, unresolved, _ = decide(obs, ledger, status, now)
 
     if args.dry_run:
