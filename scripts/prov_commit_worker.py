@@ -31,6 +31,25 @@ API = "https://api.github.com"
 NAME_RE = re.compile(r"^prov-(mobile|unicom|telecom|gb)-([a-z]+)$")
 
 
+class StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """/actions/artifacts/<id>/zip 会 302 到 Azure Blob 的 SAS 签名 URL。
+
+    urllib 默认把 Authorization 头也带到新 host，Azure Blob 会报
+    「401 Server failed to authenticate the request」，产物永远下不下来。
+    重定向到其它 host 时必须剥离 Authorization，只靠 URL 里的签名鉴权。
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+OPENER = urllib.request.build_opener(StripAuthOnRedirect())
+
+
 def api(method, path, binary=False):
     repo = os.environ.get("GITHUB_REPOSITORY", "rdtscx/tariff")
     q = urllib.request.Request(API + "/repos/" + repo + path, method=method)
@@ -39,7 +58,7 @@ def api(method, path, binary=False):
     q.add_header("User-Agent", "tariff-prov-commit-worker")
     for i in range(4):
         try:
-            with urllib.request.urlopen(q, timeout=120) as r:
+            with OPENER.open(q, timeout=120) as r:
                 data = r.read()
                 return data if binary else (json.loads(data.decode()) if data else {})
         except Exception as e:
@@ -149,6 +168,10 @@ def main():
     if go:
         with open(go, "a", encoding="utf-8") as f:
             f.write("merged=%d\n" % total)
+    # 一个都没入库却有失败项：必须让运行失败可见，不许用 success 掩盖缺陷
+    if failed and not total:
+        print("::error::本轮 %d 个产物全部处理失败，artifact 保留供下轮重试" % failed)
+        return 1
     return 0
 
 
