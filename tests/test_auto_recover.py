@@ -456,6 +456,14 @@ class TestRepoConsistency(unittest.TestCase):
         cs = rd(os.path.join(ROOT, "scripts", "check_schedule.py"))
         self.assertIn('"auto-recover.yml"', cs)
 
+    def test_05_drill_mode(self):
+        with open(os.path.join(ROOT, "scripts", "auto_recover.py"),
+                  encoding="utf-8") as f:
+            s = f.read()
+        for t in ('"--drill"', "DRILL 模拟文件被写坏", "只读演练",
+                  "cooldowns\": {}", "StripAuthOnRedirect", "def rebuild_ledger"):
+            self.assertIn(t, s, t)
+
     def test_04_actionlint(self):
         if not os.path.isfile("/tmp/actionlint"):
             self.skipTest("actionlint 未安装")
