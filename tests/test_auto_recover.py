@@ -461,7 +461,8 @@ class TestRepoConsistency(unittest.TestCase):
                   encoding="utf-8") as f:
             s = f.read()
         for t in ('"--drill"', "DRILL 模拟文件被写坏", "只读演练",
-                  "cooldowns\": {}", "StripAuthOnRedirect", "def rebuild_ledger"):
+                  "cooldowns\": {}", "StripAuthOnRedirect", "def rebuild_ledger",
+                  "need_write", "每小时一次心跳"):
             self.assertIn(t, s, t)
 
     def test_04_actionlint(self):
