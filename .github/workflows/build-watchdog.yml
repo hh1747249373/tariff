@@ -35,7 +35,7 @@ jobs:
           set -uo pipefail
           for wf in mobile-build.yml dingtalk-summary.yml mobile-heartbeat.yml \
                     ops-heartbeat.yml unicom-build.yml telecom-build.yml gb-build.yml \
-                    fetch-status.yml announce-sync.yml; do
+                    fetch-status.yml announce-sync.yml auto-recover.yml; do
             info=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}" 2>/dev/null) || {
               echo "[$wf] 读取失败，跳过"
               continue
@@ -53,7 +53,7 @@ jobs:
           # 无活动的工作流，这里按 name 批量恢复（一次列表 API，不逐个查询）。
           for page in 1 2; do
             gh api "repos/${GITHUB_REPOSITORY}/actions/workflows?per_page=100&page=$page" 2>/dev/null \
-              | jq -r '.workflows[]? | select((.name | startswith("分省抓取")) or .name == "Province Commit Worker") | select(.state != "active") | .id' \
+              | jq -r '.workflows[]? | select((.name | startswith("分省抓取")) or .name == "Province Commit Worker" or .name == "Auto Recover") | select(.state != "active") | .id' \
               | while read -r WID; do
                   [ -n "$WID" ] || continue
                   echo "[分省工作流 $WID] 非 active，自动启用"
@@ -72,7 +72,7 @@ jobs:
           # 必然是僵尸（或并发组排队），取消让出 tariff-build 组给下一轮。
           MOBILE_CUTOFF=$(date -u -d '85 minutes ago' +%s)
           echo "截止时间: $(date -u -d @$CUTOFF +%FT%TZ) 之前启动的运行将被取消"
-          for wf in mobile-build.yml dingtalk-summary.yml unicom-build.yml telecom-build.yml gb-build.yml mobile-heartbeat.yml ops-heartbeat.yml; do
+          for wf in mobile-build.yml dingtalk-summary.yml unicom-build.yml telecom-build.yml gb-build.yml mobile-heartbeat.yml ops-heartbeat.yml auto-recover.yml; do
             CUT=$CUTOFF
             [ "$wf" = "mobile-build.yml" ] && CUT=$MOBILE_CUTOFF
             gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?per_page=20" 2>/dev/null \

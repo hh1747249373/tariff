@@ -43,6 +43,8 @@ CATEGORIES = [
      ["prov-commit-worker.yml"]),
     ("B 自续心跳与兜底", "无独立 cron；只在节拍窗口内补触发，不产生额外抓取轮次",
      ["mobile-heartbeat.yml", "ops-heartbeat.yml", "build-watchdog.yml"]),
+    ("B2 自动恢复与自愈守护", "每 10 分钟巡检；关键文件损坏/工作流停摆/产物滞留自行恢复，不产生抓取轮次",
+     ["auto-recover.yml"]),
     ("C 派生同步", "跟随抓取产物 / 事件触发，不决定抓取开始时间",
      ["fetch-status.yml", "history-pack-sync.yml", "bundle-sync.yml",
       "zip-sync.yml", "announce-sync.yml", "dingtalk-summary.yml",
