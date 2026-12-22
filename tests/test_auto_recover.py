@@ -503,7 +503,8 @@ class TestRepoConsistency(unittest.TestCase):
             s = f.read()
         for t in ('"--drill"', "DRILL 模拟文件被写坏", "只读演练",
                   "cooldowns\": {}", "StripAuthOnRedirect", "def rebuild_ledger",
-                  "need_write", "每小时一次心跳"):
+                  "need_write", "每小时一次心跳", "status=failure&per_page=100",
+                  "分省抓取近 90 分钟失败，自动补抓"):
             self.assertIn(t, s, t)
 
     def test_04_actionlint(self):
