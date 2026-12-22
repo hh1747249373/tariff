@@ -690,6 +690,25 @@ def observe(api, ledger, status, now, deep=False):
                 worker_last = max(worker_last, created)
             if name == "Build Watchdog":
                 watchdog_last = max(watchdog_last, created)
+        # 分省高峰时「最近 200 runs」可能只覆盖几分钟，02:00 那批失败
+        # 会被挤出窗口，导致自动补抓看不到它们。用专用 failure 查询补齐
+        # 近 90 分钟的分省失败（与上面结果按 run_id 去重）。
+        try:
+            frs = api.call("GET", "/actions/runs?status=failure&per_page=100") \
+                     .get("workflow_runs") or []
+            for r in frs:
+                nm = r.get("name") or ""
+                c = parse_time(r.get("created_at"))
+                if nm.startswith(PROV_NAME) and 0 < now - c <= 90 * 60:
+                    failures.append((nm, "failure", r["id"]))
+        except Exception as e:
+            errs.append("runs:failure: %s" % str(e)[:120])
+        seen, uniq = set(), []
+        for x in failures:
+            if x[2] not in seen:
+                seen.add(x[2])
+                uniq.append(x)
+        failures = uniq
         # workflow_id → 文件名
         byid = {w.get("id"): os.path.basename(w.get("path") or "")
                 for w in (obs["workflows"]["byfile"].values())}
