@@ -55,6 +55,7 @@ ZOMBIE_PROV = 45 * 60
 ZOMBIE_OTHER = 120 * 60
 ART_STUCK = 15 * 60
 WATCHDOG_SILENCE = 45 * 60
+REDISPATCH_WINDOW = 20 * 60    # 补抓去重窗口：20 分钟内已有派发不再重派
 
 # 核心工作流：任一被停用都会让自愈链断掉，必须自动启用
 CORE_WORKFLOWS = (
@@ -488,7 +489,10 @@ def decide(obs, ledger, status, now):
                    if (w.get("name") or "") == name), None)
         if not fn or fn in redispatch:
             continue
-        if runs.get("running_by_wf", {}).get(fn, 0):
+        # 并发巡检时 status 冷却会互相覆盖；以「近 20 分钟真实已派发运行」
+        # 为事实做幂等，既不依赖 concurrency 组，也不依赖状态文件写入顺序。
+        if runs.get("running_by_wf", {}).get(fn, 0) or \
+                runs.get("recent_dispatch_by_wf", {}).get(fn):
             continue
         redispatch.append(fn)
     for wf in redispatch[:6]:
@@ -712,6 +716,22 @@ def observe(api, ledger, status, now, deep=False):
         # workflow_id → 文件名
         byid = {w.get("id"): os.path.basename(w.get("path") or "")
                 for w in (obs["workflows"]["byfile"].values())}
+        # 近 20 分钟已派发的分省任务：用专用查询，避免高峰期最近 200 runs
+        # 把 15 分钟前的派发挤出窗口（会产生重复补抓风暴）。
+        disp_recent = {}
+        try:
+            drs = api.call("GET", "/actions/runs?event=workflow_dispatch&per_page=100") \
+                     .get("workflow_runs") or []
+            for r in drs:
+                nm = r.get("name") or ""
+                c = parse_time(r.get("created_at"))
+                if nm.startswith(PROV_NAME) and 0 < now - c <= REDISPATCH_WINDOW:
+                    wid = r.get("workflow_id")
+                    disp_recent[wid] = max(disp_recent.get(wid, 0), c)
+        except Exception as e:
+            errs.append("runs:dispatch: %s" % str(e)[:120])
+        recent_dispatch_by_wf = {byid.get(k, str(k)): v
+                                 for k, v in disp_recent.items()}
         running = {byid.get(k, str(k)): v for k, v in running_by_wf.items()}
         # 分省高峰时「最近 200 runs」可能只覆盖几分钟，会把正常链路误判成
         # 静默/无运行。用专用查询校正三条关键链路的最近运行时间与运行中数量。
@@ -738,12 +758,14 @@ def observe(api, ledger, status, now, deep=False):
                 "prov_recent_success": prov_ok, "worker_running": worker_running,
                 "worker_last": worker_last, "watchdog_last": watchdog_last,
                 "running_by_wf": running,
+                "recent_dispatch_by_wf": recent_dispatch_by_wf,
                 "watchdog_silence": (watchdog_last == 0 or
                                      now - watchdog_last > WATCHDOG_SILENCE)}
     obs["runs"] = safe("runs", run_probe,
                        {"count": 0, "zombies": [], "failures": [], "prov_recent_success": 0,
                         "worker_running": 0, "worker_last": 0, "watchdog_last": 0,
-                        "running_by_wf": {}, "watchdog_silence": False})
+                        "running_by_wf": {}, "recent_dispatch_by_wf": {},
+                        "watchdog_silence": False})
 
     # ── 待汇聚产物 ──
     def art_probe():
@@ -987,7 +1009,7 @@ def self_test():
             "runs": {"count": 200, "zombies": [], "failures": [],
                      "prov_recent_success": 129, "worker_running": 0, "worker_last": now,
                      "watchdog_last": now, "running_by_wf": {},
-                     "watchdog_silence": False},
+                     "recent_dispatch_by_wf": {}, "watchdog_silence": False},
             "artifacts": {"pending": 0, "oldest_age": 0},
             "pages": {"ok": True, "reason": "ok"},
             "freshness": {"ages": {}, "worst_age": 600, "worst_site": "data"},
