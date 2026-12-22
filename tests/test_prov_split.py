@@ -130,8 +130,32 @@ class TestProvWorkflows(unittest.TestCase):
         for t in ('NAME_RE = re.compile(r"^prov-(mobile|unicom|telecom|gb)-([a-z]+)$")',
                   "out.sort(key=lambda x: x[\"id\"])", 'fail_count.get(i["id"], 0) < 3',
                   '"--start-file", sf', 'f.write("merged=%d\\n" % total)',
-                  'api("DELETE", "/actions/artifacts/%d" % item["id"])'):
+                  'api("DELETE", "/actions/artifacts/%d" % item["id"])',
+                  "class StripAuthOnRedirect", "OPENER = urllib.request.build_opener",
+                  'new.headers.pop("Authorization", None)', "::error::本轮"):
             self.assertIn(t, w, t)
+
+    def test_10_upstream_resilience(self):
+        """上游 indexData/业务接口限流时的韧性：错峰、索引兜底、干净降级。"""
+        for fn, t in EXPECTED.items():
+            self.assertIn("抓取错峰抖动", t, fn)
+            self.assertIn("$GITHUB_RUN_ID % 41", t, fn)
+            self.assertIn("上游降级探测", t, fn)
+            self.assertEqual(t.count("steps.degraded.outputs.skip != '1'"), 2, fn)
+        u = read(os.path.join(ROOT, "pipelines", "unicom_pipeline.py"))
+        for tok in ("FALLBACK_INDEX = {", "def load_index(", "def is_network_error(",
+                    "def mark_degraded(", "NETWORK_FAILURES", "UNICOM_INDEX_RETRIES",
+                    "random.uniform(0, 2.0)", "build_jobs(_index)",
+                    "build_categories(_index)", "采集遇上游网络故障"):
+            self.assertIn(tok, u, tok)
+        sys.path.insert(0, os.path.join(ROOT, "pipelines"))
+        import unicom_pipeline as up
+        d = {"data": up.FALLBACK_INDEX}
+        self.assertTrue(up.valid_index(d))
+        self.assertEqual(len(up.build_jobs(d)), 32)
+        self.assertEqual(len(up.build_categories(d)), 22)
+        self.assertTrue(up.is_network_error(TimeoutError("timed out")))
+        self.assertFalse(up.is_network_error(KeyError("x")))
 
     def test_08_merge_retry_budget(self):
         s = read(os.path.join(ROOT, "scripts", "merge_prov_commit.py"))

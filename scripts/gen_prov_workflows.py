@@ -6,7 +6,8 @@
   - 中国移动 / 中国联通 / 中国电信 / 中国广电 × (全网 + 31 省) = 128
   - 中国广电额外「深圳」板块 = 1
 每个任务有独立 cron（0~32 分钟错峰，UTC 每 2 小时一轮 = 北京 0/2/.../22
-十二回节拍），单板块抓取约 1~5 分钟，互不等待。
+十二回节拍），单板块抓取约 1~5 分钟，互不等待；启动再加 0~40 秒 run_id
+抖动，避免 schedule 批量延迟后瞬时并发打爆上游必经端点。
 
 架构（三次真实压测后定稿）：
   prov-*.yml fetch job —— 完全并行：抓单板块 → 构建产物 → 打包上传 artifact，
@@ -111,6 +112,17 @@ jobs:
         if: steps.gate.outputs.skip != '1'
         run: |
           date -u +%s > /tmp/prov_start
+
+      - name: 抓取错峰抖动
+        if: steps.gate.outputs.skip != '1'
+        run: |
+          # 高负载仓库的 schedule 会被 GitHub 批量延迟后同时启动，129 路任务
+          # 瞬时并发打向上游必经端点 indexData 会触发整体 read timeout
+          # （2026-12-22 10:01 北京 10 个联通任务集中失败）。按 run_id 做
+          # 0~40 秒确定性抖动打散请求，不改变十二回节拍、不减少抓取流程。
+          J=$(( $GITHUB_RUN_ID % 41 ))
+          echo "本轮错峰抖动 ${{J}}s"
+          sleep "$J"
 '''
 
 SCRAPE = {
@@ -236,8 +248,19 @@ SCRAPE = {
 
 # 只打包本板块必需产物：共享文件 + 本板块 json + 本轮新增历史分片 + 主站新快照。
 # 绝不整目录上传（联通 _pool.json 约 68MB，129 份会把 artifact 撑爆）。
-TAIL = '''      - name: 打包本轮产物
+TAIL = '''      - name: 上游降级探测
+        id: degraded
         if: success() && steps.gate.outputs.skip != '1'
+        run: |
+          if [ -f /tmp/prov_degraded ]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "::warning::$(cat /tmp/prov_degraded)；本轮不打包上传产物，沿用线上数据"
+          else
+            echo "本轮无降级标记，正常打包上传"
+          fi
+
+      - name: 打包本轮产物
+        if: success() && steps.gate.outputs.skip != '1' && steps.degraded.outputs.skip != '1'
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
@@ -259,7 +282,7 @@ TAIL = '''      - name: 打包本轮产物
           du -h /tmp/prov_art.tar.gz
 
       - name: 上传本轮产物（供汇聚提交器串行入库）
-        if: success() && steps.gate.outputs.skip != '1'
+        if: success() && steps.gate.outputs.skip != '1' && steps.degraded.outputs.skip != '1'
         uses: actions/upload-artifact@v4
         with:
           name: prov-{site}-{scope}

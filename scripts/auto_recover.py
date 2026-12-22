@@ -475,6 +475,25 @@ def decide(obs, ledger, status, now):
         add(act("cancel", str(rid), "warn", name=name,
                 cooldown_override=ZOMBIE_PROV))
 
+    # 3b) 近 90 分钟分省抓取失败 → 自动补抓。上游抖动/限流属外部故障，
+    #     恢复后尽快把该板块补上，不必等下一个 2 小时节拍；20 分钟冷却 +
+    #     单轮 6 个上限防止重派风暴。上游仍不可用时分省管线走干净降级
+    #     （warning + 不上传旧数据），不会再制造新的 failure。
+    redispatch = []
+    byfile = obs["workflows"].get("byfile") or {}
+    for name, conc, rid in runs.get("failures", []):
+        if not name.startswith(PROV_NAME):
+            continue
+        fn = next((f for f, w in byfile.items()
+                   if (w.get("name") or "") == name), None)
+        if not fn or fn in redispatch:
+            continue
+        if runs.get("running_by_wf", {}).get(fn, 0):
+            continue
+        redispatch.append(fn)
+    for wf in redispatch[:6]:
+        add(act("dispatch", wf, "warn", why="分省抓取近 90 分钟失败，自动补抓"))
+
     # 4) 产物堆积且汇聚器无运行 → 派发唯一串行消费者
     if arts["pending"] > 0 and arts["oldest_age"] >= ART_STUCK and runs["worker_running"] == 0:
         add(act("dispatch", "prov-commit-worker.yml", "critical",

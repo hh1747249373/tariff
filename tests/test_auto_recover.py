@@ -306,6 +306,27 @@ class TestDecide(unittest.TestCase):
         self.assertTrue(any(x["kind"] == "rebuild_pages" for x in a))
         self.assertTrue(any(x["target"] == "build-watchdog.yml" for x in a))
 
+    def test_12_prov_failure_redispatch(self):
+        """分省抓取失败后自动补抓，去重 + 冷却，不误派非分省链路。"""
+        o = blank_obs(ar.CRITICAL, self.now)
+        o["workflows"]["byfile"] = {"prov-unicom-jilin.yml":
+                                    {"name": "分省抓取 · 联通 吉林（jilin）", "state": "active"}}
+        o["runs"]["failures"] = [("分省抓取 · 联通 吉林（jilin）", "failure", 1),
+                                 ("分省抓取 · 联通 吉林（jilin）", "failure", 2),
+                                 ("Fetch Status", "failure", 3)]
+        a, _, _ = self.plan(o)
+        self.assertEqual(sum(1 for x in a if x["kind"] == "dispatch" and
+                             x["target"] == "prov-unicom-jilin.yml"), 1)
+        self.assertFalse(any(x["target"] == "fetch-status.yml" for x in a))
+        a2, _, sk = ar.decide(o, self.ledger,
+                              {"cooldowns": {"dispatch:prov-unicom-jilin.yml": self.now - 60}},
+                              self.now)
+        self.assertFalse(any(x["target"] == "prov-unicom-jilin.yml" for x in a2))
+        self.assertTrue(any(x["target"] == "prov-unicom-jilin.yml" for x in sk))
+        o["runs"]["running_by_wf"]["prov-unicom-jilin.yml"] = 1
+        a3, _, _ = self.plan(o)
+        self.assertFalse(any(x["target"] == "prov-unicom-jilin.yml" for x in a3))
+
     def test_11_missing_workflow_file_repaired(self):
         o = blank_obs(ar.CRITICAL, self.now)
         p = ".github/workflows/auto-recover.yml"
