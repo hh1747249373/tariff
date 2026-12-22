@@ -326,6 +326,13 @@ class TestDecide(unittest.TestCase):
         o["runs"]["running_by_wf"]["prov-unicom-jilin.yml"] = 1
         a3, _, _ = self.plan(o)
         self.assertFalse(any(x["target"] == "prov-unicom-jilin.yml" for x in a3))
+        # 并发巡检时状态冷却会互相覆盖：以近 20 分钟真实派发为事实去重
+        o2 = blank_obs(ar.CRITICAL, self.now)
+        o2["workflows"]["byfile"] = dict(o["workflows"]["byfile"])
+        o2["runs"]["failures"] = [("分省抓取 · 联通 吉林（jilin）", "failure", 9)]
+        o2["runs"]["recent_dispatch_by_wf"] = {"prov-unicom-jilin.yml": self.now - 60}
+        a4, _, _ = self.plan(o2)
+        self.assertFalse(any(x["target"] == "prov-unicom-jilin.yml" for x in a4))
 
     def test_11_missing_workflow_file_repaired(self):
         o = blank_obs(ar.CRITICAL, self.now)
@@ -504,7 +511,8 @@ class TestRepoConsistency(unittest.TestCase):
         for t in ('"--drill"', "DRILL 模拟文件被写坏", "只读演练",
                   "cooldowns\": {}", "StripAuthOnRedirect", "def rebuild_ledger",
                   "need_write", "每小时一次心跳", "status=failure&per_page=100",
-                  "分省抓取近 90 分钟失败，自动补抓"):
+                  "分省抓取近 90 分钟失败，自动补抓",
+                  "event=workflow_dispatch&per_page=100", "recent_dispatch_by_wf"):
             self.assertIn(t, s, t)
 
     def test_04_actionlint(self):
