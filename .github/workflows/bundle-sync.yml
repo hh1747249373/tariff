@@ -27,6 +27,7 @@ on:
       - 'update-client.js'
       - 'ppack-client.js'
       - 'prefetch.js'
+      - 'content-cache.js'
       - 'framework-guard.js'
       - 'history-pack-client.js'
       - 'version-days.json'

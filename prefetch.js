@@ -73,7 +73,9 @@
       var key = META_KEY + sitePath();
       var seen = '';
       var at = 0;
-      try { seen = localStorage.getItem(key) || ''; at = +(localStorage.getItem(key + ':at') || 0); } catch (e) {}
+      /* 台账改会话级：不再长期占用 localStorage，关闭标签页即释放。
+         版本比对/条件校验逻辑不变，未变化的文件服务端仍只回 304。 */
+      try { seen = sessionStorage.getItem(key) || ''; at = +(sessionStorage.getItem(key + ':at') || 0); } catch (e) {}
       /* 版本变化必须校验；即使版本号没变，超过 24 小时也做一次条件校验，
          防止个别脚本只改数据、没改 latest.updated 时长期读旧缓存。 */
       var fresh = seen !== String(latest.updated || '') || !at || (Date.now() - at > 24 * 3600 * 1000);
@@ -81,8 +83,8 @@
       return send(urls, fresh, latest.updated).then(function (ok) {
         if (ok) {
           try {
-            localStorage.setItem(key, String(latest.updated || ''));
-            localStorage.setItem(key + ':at', String(Date.now()));
+            sessionStorage.setItem(key, String(latest.updated || ''));
+            sessionStorage.setItem(key + ':at', String(Date.now()));
           } catch (e) {}
         }
       });
@@ -91,8 +93,8 @@
   }
 
   function start() {
-    /* 持久化缓存，降低被浏览器回收的概率 */
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
+    /* 不再申请 navigator.storage.persist 持久化储存：长效缓存由既有
+       SW CacheStorage 负责，本预取器只在会话内做轻量条件校验。 */
     var started = false;
     function go() { if (started) return; started = true; run(); }
     /* 主站等抓取状态四站预取完成后再补全其余内容，避免抢带宽；子站直接跑 */

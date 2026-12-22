@@ -58,6 +58,8 @@
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
 })();
 </script>
+<!-- 业务内容共享复用层：会话级、按业务编号/套餐内容一致去重复用，不写长效缓存 -->
+<script src="content-cache.js"></script>
 
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -1845,6 +1847,8 @@ function __loadQIndex(fresh){
       out.push({ name:r[0], __f:r[6], __p:(typeof r[4] === "number") ? r[4] : null, __d:r[5] || "", fields:fields });
     }
     D.quanguo_updated = (j && j.u) || "";
+    /* 全国资费索引行同样按编号/套餐内容登记，供其他页面单条业务展示复用 */
+    if(window.TCC){ try{ TCC.ingest(out); }catch(e){} }
     return out;
   });
 }
@@ -1852,8 +1856,17 @@ var __provP = {}, __qP = null;
 function __ensureProv(sec, force){
   sec = sec || state.prov;
   if(__provP[sec]){ return __provP[sec]; }
+  /* 业务内容复用：同一份业务在会话内已由其他页面/板块载入过且未过期时直接复用，
+     不再载入同一份相同业务，也不再读写长效缓存。force 与能力缺失时完全回落原逻辑。 */
+  if(!force && window.TCC){
+    try{
+      var reused = TCC.sec(sec);
+      if(reused && reused.length){ return Promise.resolve(reused); }
+    }catch(e){}
+  }
   __provP[sec] = __loadSec(sec, force).then(function(pi){
     var items = __normItems(pi || []);
+    if(window.TCC){ try{ TCC.saveSec(sec, items); }catch(e){} }
     if(sec === state.prov){
       D.items = items; __tag(D.items); D._provReady = true;
       if(!D.stats.hunan_total){ D.stats.hunan_total = D.items.length; }
@@ -6650,8 +6663,19 @@ function openAnn(i){
     host.innerHTML = annModal(annFind(cached, x.id), x);
     return;
   }
+  /* 公告编号一致即复用：其他页面已载入过这条公告时直接展示，不再载入同一份内容 */
+  var annKey = window.TCC ? (TCC.ns() + "#ann:" + String(x.id)) : "";
+  if(window.TCC){
+    try{
+      var annHit = TCC.pick(annKey);
+      if(annHit){ host.innerHTML = annModal(annHit, x); return; }
+    }catch(e){}
+  }
   host.innerHTML = '<div class="dfnone">正在加载公告正文…</div>';
   annLoadProv(x.prov).then(function(j){
+    if(window.TCC){
+      try{ var av = annFind(j, x.id); if(av){ TCC.set(annKey, av); } }catch(e){}
+    }
     host.innerHTML = annModal(annFind(j, x.id), x);
   }).catch(function(){
     host.innerHTML = annModal(null, x);

@@ -33,7 +33,7 @@ SITE_DIRS = {"mobile": "", "unicom": "lt/", "telecom": "dx/", "gb": "gd/"}
 # 打进压缩包的框架文件
 FRAMEWORK = [
     "index.html", "sw.js", "line-router.js", "update-client.js", "ppack-client.js", "prefetch.js",
-    "framework-guard.js", "history-pack-client.js",
+    "content-cache.js", "framework-guard.js", "history-pack-client.js",
     "html-setters-polyfill.js", "template-for-polyfill.js", "partial-stream.js",
     "manifest.json", "version.json", "nav.html", "_headers",
     "logo.png",
