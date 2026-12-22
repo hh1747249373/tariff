@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "last_run": "2026-12-22T03:16:07Z",
-  "last_run_epoch": 1797909367.229791,
+  "last_run": "2026-12-22T03:16:59Z",
+  "last_run_epoch": 1797909419.6985724,
   "last_deep": 1797908356.0315266,
-  "head": "8824b397e2e5c1563dbbe9c2f61069401b8e6557",
+  "head": "6ccc1e9385549dbd695ea26654b0f55c47d7c9f6",
   "ledger_source": ".github/autorecover/known-good.json",
   "cooldowns": {
     "dispatch:build-watchdog.yml": 1797889382.7199976,
@@ -12,58 +12,44 @@
     "dispatch:prov-unicom-shanghai.yml": 1797909367.229791,
     "dispatch:prov-unicom-zhejiang.yml": 1797909367.229791,
     "dispatch:prov-unicom-shanxi.yml": 1797909367.229791,
-    "dispatch:prov-unicom-tianjin.yml": 1797909367.229791
+    "dispatch:prov-unicom-tianjin.yml": 1797909367.229791,
+    "dispatch:prov-unicom-beijing.yml": 1797909419.6985724,
+    "dispatch:prov-unicom-heilongjiang.yml": 1797909419.6985724,
+    "dispatch:prov-unicom-hebei.yml": 1797909419.6985724,
+    "dispatch:prov-unicom-jilin.yml": 1797909419.6985724
   },
   "actions": [
     {
-      "key": "dispatch:prov-unicom-anhui.yml",
+      "key": "dispatch:prov-unicom-beijing.yml",
       "kind": "dispatch",
-      "target": "prov-unicom-anhui.yml",
+      "target": "prov-unicom-beijing.yml",
       "level": "warn",
       "why": "分省抓取近 90 分钟失败，自动补抓",
       "ok": true,
       "detail": "已派发"
     },
     {
-      "key": "dispatch:prov-unicom-jiangsu.yml",
+      "key": "dispatch:prov-unicom-heilongjiang.yml",
       "kind": "dispatch",
-      "target": "prov-unicom-jiangsu.yml",
+      "target": "prov-unicom-heilongjiang.yml",
       "level": "warn",
       "why": "分省抓取近 90 分钟失败，自动补抓",
       "ok": true,
       "detail": "已派发"
     },
     {
-      "key": "dispatch:prov-unicom-shanghai.yml",
+      "key": "dispatch:prov-unicom-hebei.yml",
       "kind": "dispatch",
-      "target": "prov-unicom-shanghai.yml",
+      "target": "prov-unicom-hebei.yml",
       "level": "warn",
       "why": "分省抓取近 90 分钟失败，自动补抓",
       "ok": true,
       "detail": "已派发"
     },
     {
-      "key": "dispatch:prov-unicom-zhejiang.yml",
+      "key": "dispatch:prov-unicom-jilin.yml",
       "kind": "dispatch",
-      "target": "prov-unicom-zhejiang.yml",
-      "level": "warn",
-      "why": "分省抓取近 90 分钟失败，自动补抓",
-      "ok": true,
-      "detail": "已派发"
-    },
-    {
-      "key": "dispatch:prov-unicom-shanxi.yml",
-      "kind": "dispatch",
-      "target": "prov-unicom-shanxi.yml",
-      "level": "warn",
-      "why": "分省抓取近 90 分钟失败，自动补抓",
-      "ok": true,
-      "detail": "已派发"
-    },
-    {
-      "key": "dispatch:prov-unicom-tianjin.yml",
-      "kind": "dispatch",
-      "target": "prov-unicom-tianjin.yml",
+      "target": "prov-unicom-jilin.yml",
       "level": "warn",
       "why": "分省抓取近 90 分钟失败，自动补抓",
       "ok": true,
