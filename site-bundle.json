@@ -1,9 +1,9 @@
 {
   "file": "site-bundle.zip",
-  "hash": "b3831f95",
+  "hash": "eb35200e",
   "size": 547184,
   "files": 50,
-  "generated_at": "2026-12-22 00:27:30",
+  "generated_at": "2026-12-22 01:57:04",
   "sites": {
     "mobile": {
       "updated": "2026-12-22 00:24:04",
@@ -46,7 +46,7 @@
     {
       "path": "data/announce.json",
       "size": 94414,
-      "hash": "bac399b2"
+      "hash": "360bd8eb"
     },
     {
       "path": "data/announce/anhui.json",
